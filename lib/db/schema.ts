@@ -47,7 +47,7 @@ export const analysisStatusEnum = pgEnum("analysis_status", [
 ]);
 
 // ── Evolving discriminators (text columns + TS unions) ───────────────────────────────────────
-export type ProductSource = "user_scan" | "open_food_facts" | "go_upc";
+export type ProductSource = "user_scan" | "open_food_facts" | "go_upc" | "mercadona";
 export type VoteTargetType = "list" | "product" | "comment";
 export type ActivityVerb =
   | "created_list"

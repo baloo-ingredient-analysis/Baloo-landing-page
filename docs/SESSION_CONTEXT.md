@@ -40,6 +40,37 @@ Sign-in · Settings · Moderation. Mobile app screens: still to design.
 ## Guardrail that never moves
 - **Score-free, forever.** No score, rating, traffic-light, or good/bad verdict anywhere. The
   Natural/Processed pill is the only meaningful colour.
+- **Full ingredient list, always.** Never surface or let a product be added without a complete
+  ingredient list — the per-ingredient breakdown is the whole point. Fix an empty search by seeding
+  WIDER, never by loosening the gate.
+
+## Catalog seeding + Mercadona source (19 Dec 2026, branch `feat/seed-catalog-search`, NOT merged)
+Search tested badly on a call ("pesto" → ~2 results, no ingredients) because the catalog was nearly
+empty and cold queries fell back to live OFF. Two parts, both keep the full-ingredient gate intact:
+- **Search polish (Part 1):** OFF result cards now show an ingredient preview line + a "From Open Food
+  Facts · tap to add" label, the live OFF call is cached (`lib/cache.ts` `cacheGetJson/SetJson`,
+  `searchOffCandidatesResult`), and "OFF unreachable" is distinguished from "no results" in
+  `/api/search` + the UIs. Files: `lib/openfoodfacts.ts`, `lib/cache.ts`, `app/api/search/route.ts`,
+  `components/discover/SearchBox.tsx`, `components/lists/ListEditor.tsx`, `lib/i18n/dictionaries.ts`.
+- **Seed wider (Part 2):** `scripts/seed-off.ts` expanded 18 → 149 curated ES/UK products. Real run:
+  **imported 45, reused 17, not found 87** (~42% OFF yield — OFF genuinely lacks complete lists for
+  most ES own-brands, which is the gap Mercadona fills).
+- **Mercadona (Hacendado) source — BUILT + live:** `lib/mercadona.ts` (client+mapper),
+  `lib/mercadonaImport.ts`, `scripts/seed-mercadona.ts` (`npm run db:seed-mercadona`),
+  `lib/mercadona.test.ts` (6 passing). **30 Hacendado products imported into the LIVE catalog** (Miquel
+  said "risk it" on the M0 legal call, 18 Dec). Verified: 3 product pages render the full breakdown
+  (ES→EN, label order, two-axis tags, "what it is"), search "vinagre" returns 11 from our catalog. All
+  tagged `source = 'mercadona'` → removable with `delete from products where source = 'mercadona'`.
+  Batch skewed to oils/vinegars/salts (category-walk order); mayo/sauces/dairy need a higher `--limit`.
+- **New provenance field:** `source?` threaded through `IngestInput`/`ingestAnalysis`; `ProductSource`
+  gained `'mercadona'` (text column, no migration). NOTE: the OFF import path still tags `user_scan`
+  (never set `open_food_facts`) — a one-line follow-up now that the param exists.
+- **Other ES chains surveyed (own API + own data?):** Mercadona is the only major chain exposing **EAN +
+  complete ingredients openly**. **Alcampo** (Ocado, `/api/webproductpagews`) returns ingredients AND a
+  full nutrition panel but NO EAN (internal id → dedup problem). **Carrefour** has ingredients+nutrition+EAN
+  but only via scraping its SPA. Eroski/DIA/ECI = scrape-only, mostly hide EAN. Aggregator shortcut:
+  finditapp.es (15 chains, paid). Details in `[[baloo-data-source-landscape]]`. **Next decision:** add
+  Alcampo as source #2 only after deciding how to handle its missing EAN.
 
 ## Share cards — current state (28 Oct 2026, branch `fix/bgremove-removebg`)
 - **Built:** packshot ingestion (`products.image_url`); a Claude-vision **packshot quality detector**

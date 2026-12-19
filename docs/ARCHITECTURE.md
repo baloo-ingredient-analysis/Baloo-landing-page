@@ -202,6 +202,17 @@ no match; `npm run db:seed-off` bulk-imports popular products. Optional-infra: O
 just serves the existing catalog. ODbL (attribution; legal sign-off before paid/B2B use). Depth in
 `docs/OFF_CATALOG.md`.
 
+**Mercadona (Hacendado) source:** `lib/mercadona.ts` + `lib/mercadonaImport.ts` add a second catalog
+source for the Spanish own-brand products OFF is thin on. Mercadona's open product API gives a clean
+brand, the EAN (our `canonical_key`, so a Mercadona import MERGES onto any existing OFF row rather than
+duplicating it), complete label-order ingredients, and high-res photos; the same `analyseIngredients` +
+`ingestAnalysis` path runs (scrape+extract skipped). `npm run db:seed-mercadona` walks the category tree
+and imports Hacendado products (dry-run default; `--run` gated on the Order M0 legal decision). New rows
+carry `source = 'mercadona'` — a provenance field now threaded through `ingestAnalysis` (defaulting to
+`user_scan`; kept unchanged on a merge onto an existing row) — so the set stays identifiable and
+removable. No numeric nutrition panel (pair with OFF by barcode). Survey of the other ES chains and why
+Mercadona is the fit (it is the only one exposing EAN + ingredients openly) in `docs/MERCADONA_SOURCE_PLAN.md`.
+
 **Search-quality layer (`feat/off-compare`):** `/api/search` merges the catalog (`searchAll`) with live
 OFF candidates and applies one set of general, brand-agnostic filters (all in `lib/canonical.ts`
 `productDedupKey` + the route):
