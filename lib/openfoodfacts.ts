@@ -10,6 +10,7 @@
 
 import type { Nutrition } from "./schema";
 import { productDedupKey } from "./canonical";
+import { cacheGetJson, cacheSetJson } from "./cache";
 
 const OFF_BASE = "https://world.openfoodfacts.org";
 const USER_AGENT = "Baloo/1.0 (https://baloo.life; ingredient analysis)";
@@ -272,9 +273,26 @@ export async function getOffImageByBarcode(barcode: string): Promise<string | nu
 // A lightweight search hit — enough to pick a product, then hydrate the full one by barcode. We use
 // OFF's dedicated search service (search-a-licious): ~10x faster than the legacy cgi/search.pl, better
 // ranked, and it returns clean JSON (search.pl intermittently returns an HTML error page).
-export type OffCandidate = { barcode: string; name: string; brand: string | null; quantity: string | null };
+export type OffCandidate = {
+  barcode: string;
+  name: string;
+  brand: string | null;
+  quantity: string | null;
+  // A short, label-order ingredient preview (first ~70 chars of OFF's ingredients text) so a search
+  // card reads as a real product, not a bare name. Every candidate already passed the complete-list
+  // gate, so this is always real. Optional: the raw-search/compare path may omit it.
+  ingredientsPreview?: string | null;
+};
+
+// Live-OFF search result WITH reachability, so a caller can tell "OFF has nothing" (reachable, empty)
+// apart from "OFF was unreachable" (timeout/error) and show a retry hint instead of a bare empty state.
+export type OffSearchResult = { candidates: OffCandidate[]; reachable: boolean };
 
 const OFF_SEARCH = "https://search.openfoodfacts.org/search";
+
+// Live-OFF search cache TTL (Upstash). Short — OFF content drifts and the query space is large; this
+// just absorbs repeated/popular queries and smooths over brief OFF hiccups. No-op without Upstash.
+const OFF_SEARCH_CACHE_TTL = 60 * 60; // 1 hour
 
 // Beta markets: Spain + UK ONLY. Two shapes: raw OFF `countries_tags` (for search hits) and the
 // humanised form `cleanTags` stores on a product (`products.countries`). Keep them in lockstep.
@@ -308,27 +326,41 @@ const COUNTRY_TAG: Record<string, string> = {
  *  buried); (3) NO language filter — a Dutch/French product is kept, and its ingredient names are
  *  translated to English during analysis. We only require a COMPLETE ingredient list, and rank by
  *  popularity so the canonical entry wins and junk sinks. Hydrate a choice via getOffProductByBarcode. */
-export async function searchOffCandidates(
+export async function searchOffCandidatesResult(
   query: string,
   limit = 5,
   country?: string | null,
-): Promise<OffCandidate[]> {
+): Promise<OffSearchResult> {
   const q = query.trim();
-  if (q.length < 2) return [];
+  if (q.length < 2) return { candidates: [], reachable: true };
+
+  // Upstash cache: absorb repeated/popular queries and smooth over brief OFF hiccups. Only reachable
+  // results are cached (including a reachable-but-empty []), so an unreachable blip is never cached as
+  // "no results". No-op without Upstash — then this is exactly the uncached path.
+  const cacheKey = `off:search:v1:${(country ?? "").toLowerCase()}:${limit}:${q.toLowerCase()}`;
+  const cached = await cacheGetJson<OffCandidate[]>(cacheKey);
+  if (cached) return { candidates: cached, reachable: true };
+
   const localTag = country ? COUNTRY_TAG[country.toUpperCase()] ?? null : null;
 
-  // Three passes in parallel: precise brand-scoped, local free-text, global free-text.
+  // Three passes in parallel: precise brand-scoped, local free-text, global free-text. The skipped
+  // local pass resolves to ok:false so it never contributes to reachability (brand + global always run).
   const [brand, local, global] = await Promise.all([
     runOffSearch(q, { brand: true }),
-    localTag ? runOffSearch(q, { countryTag: `en:${localTag}` }) : Promise.resolve([] as OffCandidate[]),
+    localTag
+      ? runOffSearch(q, { countryTag: `en:${localTag}` })
+      : Promise.resolve({ candidates: [] as OffCandidate[], ok: false }),
     runOffSearch(q, {}),
   ]);
+  const reachable = brand.ok || local.ok || global.ok;
 
   // Lead with the brand set ONLY when the query is a multi-word brand that actually resolves to real
   // products — that's the precision case. For single-token or non-brand queries, free-text already
   // matches the brand field well, so keep the local-first order and just append any brand extras.
-  const brandLeads = /\s/.test(q) && brand.length >= 3;
-  const merged = brandLeads ? [...brand, ...local, ...global] : [...local, ...global, ...brand];
+  const brandLeads = /\s/.test(q) && brand.candidates.length >= 3;
+  const merged = brandLeads
+    ? [...brand.candidates, ...local.candidates, ...global.candidates]
+    : [...local.candidates, ...global.candidates, ...brand.candidates];
 
   const out: OffCandidate[] = [];
   const seen = new Set<string>();
@@ -339,7 +371,18 @@ export async function searchOffCandidates(
     out.push(c);
     if (out.length >= limit) break;
   }
-  return out;
+
+  if (reachable) await cacheSetJson(cacheKey, out, OFF_SEARCH_CACHE_TTL);
+  return { candidates: out, reachable };
+}
+
+/** Back-compat helper: just the candidates (seed + offImport callers don't need reachability). */
+export async function searchOffCandidates(
+  query: string,
+  limit = 5,
+  country?: string | null,
+): Promise<OffCandidate[]> {
+  return (await searchOffCandidatesResult(query, limit, country)).candidates;
 }
 
 /** One OFF search pass, quality-filtered + popularity-ranked. `brand:true` runs a precise fielded
@@ -348,7 +391,7 @@ export async function searchOffCandidates(
 async function runOffSearch(
   query: string,
   opts: { countryTag?: string | null; brand?: boolean } = {},
-): Promise<OffCandidate[]> {
+): Promise<{ candidates: OffCandidate[]; ok: boolean }> {
   // Country scoping (and the brand field) are Lucene clauses INSIDE q — the &countries_tags= query
   // param does not filter.
   const lucene = opts.brand
@@ -356,9 +399,10 @@ async function runOffSearch(
     : query + (opts.countryTag ? ` countries_tags:"${opts.countryTag}"` : "");
   const url =
     `${OFF_SEARCH}?q=${encodeURIComponent(lucene)}` +
-    `&page_size=25&fields=code,product_name,product_name_en,product_name_es,brands,quantity,states_tags,completeness,popularity_key,countries_tags`;
+    `&page_size=25&fields=code,product_name,product_name_en,product_name_es,brands,quantity,states_tags,completeness,popularity_key,countries_tags,ingredients_text,ingredients_text_en,ingredients_text_es`;
   const data = (await offFetch(url)) as { hits?: Record<string, unknown>[] } | null;
-  if (!data || !Array.isArray(data.hits)) return [];
+  if (!data) return { candidates: [], ok: false }; // fetch failed/timed out → OFF unreachable
+  if (!Array.isArray(data.hits)) return { candidates: [], ok: true }; // OFF answered, nothing usable
 
   // QUALITY GATE: require a COMPLETE ingredient list (so Analyse never dead-ends), drop empty/garbage
   // records, AND require the product to be sold in a BETA MARKET (Spain or UK). The beta serves ES/UK
@@ -395,12 +439,27 @@ async function runOffSearch(
       : firstOf(brands);
     const pop = typeof h.popularity_key === "number" ? h.popularity_key : 0;
     const quantity = typeof h.quantity === "string" && h.quantity.trim() ? h.quantity.trim() : null;
-    rows.push({ c: { barcode, name, brand, quantity }, pop, completeness, i });
+    // A short ingredient preview for the card — prefer EN/ES text, fall back to the default-language
+    // text. The gate above guarantees a complete list exists, so this is always a real preview.
+    const rawIngredients = String(
+      (typeof h.ingredients_text_en === "string" && h.ingredients_text_en) ||
+        (typeof h.ingredients_text_es === "string" && h.ingredients_text_es) ||
+        (typeof h.ingredients_text === "string" && h.ingredients_text) ||
+        "",
+    )
+      .replace(/\s+/g, " ")
+      .trim();
+    const ingredientsPreview = rawIngredients
+      ? rawIngredients.length > 70
+        ? `${rawIngredients.slice(0, 69).trimEnd()}…`
+        : rawIngredients
+      : null;
+    rows.push({ c: { barcode, name, brand, quantity, ingredientsPreview }, pop, completeness, i });
   });
 
   // Canonical/most-scanned first, then best-filled — surfaces the real product, buries dupes.
   rows.sort((a, b) => b.pop - a.pop || b.completeness - a.completeness || a.i - b.i);
-  return rows.map((r) => r.c);
+  return { candidates: rows.map((r) => r.c), ok: true };
 }
 
 // A raw OFF hit for the side-by-side comparison tool — carries the diagnostic fields the filter would

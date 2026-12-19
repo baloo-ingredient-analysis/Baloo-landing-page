@@ -14,6 +14,7 @@ type SearchHit = {
   brand: string | null;
   slug: string;
   barcode: string;
+  preview?: string | null; // OFF ingredient preview, so an analyse-on-add row isn't a bare name
 };
 // An OFF pick being analysed in the background. It shows in the list right away as a placeholder
 // ("Analysing…") and either resolves into a real Item or flips to "failed" (retry/dismiss) — the
@@ -86,8 +87,8 @@ export function ListEditor({ initial }: { initial: Initial }) {
         );
         const off: SearchHit[] = (data.off ?? [])
           .filter((c: { barcode?: string }) => !!c.barcode) // analyse-and-add needs a barcode
-          .map((c: { barcode: string; name: string; brand: string | null }) => ({
-            kind: "off" as const, id: "", name: c.name, brand: c.brand, slug: "", barcode: c.barcode,
+          .map((c: { barcode: string; name: string; brand: string | null; ingredientsPreview?: string | null }) => ({
+            kind: "off" as const, id: "", name: c.name, brand: c.brand, slug: "", barcode: c.barcode, preview: c.ingredientsPreview ?? null,
           }));
         setResults([...cat, ...off]); // catalog first — instant adds ahead of analyse-on-add
       } catch {
@@ -359,7 +360,10 @@ export function ListEditor({ initial }: { initial: Initial }) {
                       >
                         <span className="min-w-0">
                           <span className="block truncate text-sm text-ink">{hit.name}</span>
-                          {hit.brand && <span className="text-xs uppercase tracking-[0.08em] text-muted">{hit.brand}</span>}
+                          {hit.brand && <span className="block text-xs uppercase tracking-[0.08em] text-muted">{hit.brand}</span>}
+                          {hit.preview && (
+                            <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted/80">{hit.preview}</span>
+                          )}
                         </span>
                         <span className="shrink-0 text-xs text-muted">{label}</span>
                       </button>

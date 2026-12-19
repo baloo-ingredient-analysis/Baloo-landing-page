@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { searchAll } from "@/lib/db/queries/search";
-import { searchOffCandidates } from "@/lib/openfoodfacts";
+import { searchOffCandidatesResult } from "@/lib/openfoodfacts";
 import { productDedupKey, normalizeName } from "@/lib/canonical";
 import { embedText, embeddingsEnabled } from "@/lib/embeddings";
 import { checkLimit, clientIp, tooMany } from "@/lib/ratelimit";
@@ -17,7 +17,8 @@ export const runtime = "nodejs";
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams.get("q") ?? "";
   const dbi = db();
-  if (!dbi || q.trim().length < 2) return NextResponse.json({ products: [], lists: [], off: [] });
+  if (!dbi || q.trim().length < 2)
+    return NextResponse.json({ products: [], lists: [], off: [], offError: false });
 
   // Embed the query for semantic search — only when enabled, and only then does it cost / rate-limit.
   let queryEmbedding: number[] | null = null;
@@ -33,10 +34,11 @@ export async function GET(req: Request) {
 
   // Catalog + OFF in parallel — OFF is a fast public service and optional-infra (returns [] on failure).
   // OFF candidates prefer the viewer's local market (same product, different ingredients per country).
-  const [{ products, lists }, offRaw] = await Promise.all([
+  const [{ products, lists }, offResult] = await Promise.all([
     searchAll(dbi, q, 10, queryEmbedding, country),
-    searchOffCandidates(q, 12, country),
+    searchOffCandidatesResult(q, 12, country),
   ]);
+  const offRaw = offResult.candidates;
 
   // Collapse near-duplicate SKUs of the SAME product across the unified list (catalog first, then OFF)
   // so size/format/case/accent variants of one drink don't flood a query. Catalog wins — it has the
@@ -101,6 +103,9 @@ export async function GET(req: Request) {
       likeCount: l.likeCount, // L8: likes are public; saveCount stays server-side (private signal)
       ownerHandle: l.ownerHandle,
     })),
-    off: off.map((c, j) => ({ ...c, rank: rankOf.get(dedupProducts.length + j) ?? Infinity })), // [{ barcode, name, brand, rank }]
+    off: off.map((c, j) => ({ ...c, rank: rankOf.get(dedupProducts.length + j) ?? Infinity })), // [{ barcode, name, brand, ingredientsPreview, rank }]
+    // True when the live OFF call was UNREACHABLE (timeout/error), vs simply finding nothing — so the
+    // client can offer a retry instead of a bare "no results" when the catalog is thin.
+    offError: !offResult.reachable,
   });
 }

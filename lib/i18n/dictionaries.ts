@@ -106,6 +106,8 @@ const en = {
       "This takes a few seconds — we’re reading the label and explaining every ingredient.",
     offErr404: "That product has no ingredient list on Open Food Facts.",
     offErrGeneric: "We couldn’t analyse that right now. Please try again in a moment.",
+    offSource: "From Open Food Facts · tap to add",
+    offUnreachable: "Couldn’t reach Open Food Facts. Try again in a moment.",
     emptyTitle: "No matches for “{q}”.",
     emptyBody:
       "We couldn’t find it in our catalog or on Open Food Facts — try a more specific name or brand.",
@@ -207,6 +209,8 @@ const es: typeof en = {
     analysingSub: "Tarda unos segundos: estamos leyendo la etiqueta y explicando cada ingrediente.",
     offErr404: "Ese producto no tiene lista de ingredientes en Open Food Facts.",
     offErrGeneric: "No pudimos analizarlo ahora mismo. Inténtalo de nuevo en un momento.",
+    offSource: "De Open Food Facts · toca para añadir",
+    offUnreachable: "No pudimos conectar con Open Food Facts. Inténtalo de nuevo en un momento.",
     emptyTitle: "Sin resultados para “{q}”.",
     emptyBody:
       "No lo encontramos en nuestro catálogo ni en Open Food Facts: prueba con un nombre o una marca más específicos.",
