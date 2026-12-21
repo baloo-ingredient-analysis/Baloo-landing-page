@@ -45,13 +45,26 @@ none is worth a dedicated clean client.
 
 ## The "all chains at once" option: finditapp.es
 
-A commercial aggregator exposes **one JSON API across ~12 ES chains** (Mercadona, Carrefour, Alcampo,
-Eroski, Consum, DIA, Lidl, Aldi, Hipercor, Ahorramas, MasyMas, Bonpreu) with **`ean`, `ingredientes`,
-`nutricionales`, `image`, and `precio`** — i.e. it already solves the EAN + ingredients problem for the
-chains that hide them. Pricing is **per chain, ~40€/mo for one, scaling down with volume (30€ for two,
-25€ each for 3–9, 20€ beyond)**, with a 14-day free trial. Trade-offs: an unofficial scraper (same legal
-grey area), an external dependency + recurring cost, and coverage "when the chain publishes" (unverified
-per chain). It is the fastest route to clean data from *all* chains, if the budget and legal call allow.
+A commercial aggregator exposes **one JSON API across 15 ES chains** (Mercadona, Carrefour, Alcampo,
+Eroski, Consum, DIA, Aldi, El Corte Inglés, Caprabo, BM, Ahorramás and more) with an `eans` array,
+`ingredients`, `nutrition`, `image`, and `precio`. It looked like the one-shot answer for the chains
+that hide the EAN; a full desk evaluation (`FINDITAPP_EVALUATION.md`, 21 Dec 2026) says **SKIP**, on two
+independent grounds:
+
+1. **Legal: incompatible with our model.** The API terms (finditapp.es/api/terminos) **prohibit storing
+   the data beyond a 72-hour cache** and prohibit redistributing/publishing the dataset. Baloo's whole
+   architecture is a *permanent* EAN-deduped catalog with public `/p/[slug]` pages, which those clauses
+   forbid. It also scrapes retailers with no licence ("no agreements with any supermarket"), so it cannot
+   grant us reuse rights over the underlying label IP.
+2. **The data wouldn't fill our gap anyway.** The `eans`/`ingredients` fields are populated only "cuando
+   la cadena los publica" and evidence shows they are empty for the **own-brand** products of the
+   EAN-hiding chains (DIA/Alcampo/Eroski) while present for national brands, which OFF already covers free.
+
+Other corrections to the earlier homepage read: **Bonpreu/Esclat is NOT covered** at any price, and
+`nutrition` is an undocumented nullable object (shape unconfirmed). Pricing is per chain, per month,
+VAT excluded: 40€ for one, 30€/25€/20€ with volume; the 3 relevant EAN-hiding chains ≈ 1,089€/yr with
+IVA. A live, non-persisted lookup with "Datos de Findit" attribution *is* permitted, but that is not how
+Baloo uses data.
 
 ## Recommendation
 
@@ -59,8 +72,8 @@ per chain). It is the fastest route to clean data from *all* chains, if the budg
 - **Add Alcampo/Bonpreu (Ocado) only after deciding the EAN question** — they are the cheapest way to add
   the nutrition panel Mercadona lacks, but they must not create duplicate catalog rows.
 - **Don't build Carrefour / Eroski / DIA / ECI / Consum individually** — blocked, gated, or EAN-less.
-- **Evaluate finditapp.es on its 14-day trial** before committing to per-chain scraping: verify its EAN +
-  ingredient coverage on ~20 real products, confirm commercial-reuse terms, and price it against how many
-  chains we actually need. It may be cheaper and cleaner than maintaining several scrapers.
+- **finditapp.es: SKIP** (`FINDITAPP_EVALUATION.md`). Its licence forbids our permanent catalog (72h-cache
+  cap + no redistribution) and its EAN/ingredient fields are empty for exactly the own-brand products we
+  need. A free 14-day trial would only document *why* we skipped; it is not a path to adoption.
 - **The EAN recovery problem is the real research task** for any no-EAN chain: options are a barcode
   source keyed the other way (we hold a Go-UPC contact) or matching to OFF by brand+name. Unsolved.
