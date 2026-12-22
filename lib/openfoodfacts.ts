@@ -299,6 +299,19 @@ const OFF_SEARCH_CACHE_TTL = 60 * 60; // 1 hour
 export const BETA_MARKET_TAGS = ["en:spain", "en:united-kingdom"];
 export const BETA_MARKET_SLUGS = ["spain", "united kingdom"];
 
+// Products the LABEL itself marks as no longer sold — a shopper can't buy them, so they're noise in
+// search (e.g. "…- DESCATALOGADO"). Cross-market wording for "discontinued".
+export const DISCONTINUED_NAME_RE =
+  /\b(descatalogad|discontinued|no disponible|obsolet|retir[ée]|ausverkauft|vergriffen)\w*/i;
+
+/** A product name worth surfacing: present, not the literal placeholder "undefined", and not marked
+ *  discontinued. Shared by the live search gate (`runOffSearch`) AND the data-dump extract so both
+ *  reject the same rows — a dump-seeded catalog never gets a product the live flow would hide. */
+export function isUsableOffName(name: string | null | undefined): boolean {
+  const n = (name ?? "").trim();
+  return n !== "" && n.toLowerCase() !== "undefined" && !DISCONTINUED_NAME_RE.test(n);
+}
+
 /** True when a product's markets include a beta market. Unknown/empty → true: we don't HIDE products
  *  we have no market data for (e.g. a user scan); only ones we KNOW are foreign (a Finnish Coke). */
 export function isBetaMarket(countries: string[] | null | undefined): boolean {
@@ -428,10 +441,7 @@ async function runOffSearch(
     const name = String(h.product_name_en || h.product_name_es || h.product_name || "")
       .replace(/\s+/g, " ")
       .trim();
-    if (barcode.length < 8 || !name || name.toLowerCase() === "undefined") return;
-    // Drop products the label itself marks as no longer sold — a shopper can't buy them, so they're
-    // noise in search (e.g. "…- DESCATALOGADO"). Cross-market wording for "discontinued".
-    if (/\b(descatalogad|discontinued|no disponible|obsolet|retir[ée]|ausverkauft|vergriffen)\w*/i.test(name)) return;
+    if (barcode.length < 8 || !isUsableOffName(name)) return; // present, not "undefined", not discontinued
 
     const brands = h.brands;
     const brand = Array.isArray(brands)
