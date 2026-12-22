@@ -5,6 +5,7 @@ import { getProfileById } from "@/lib/db/queries/profiles";
 import { ogCard } from "@/lib/ogCard";
 import { wideCard } from "@/lib/sharecard/wideCard";
 import { loadCardFonts } from "@/lib/sharecard/cardFonts";
+import { cleanProductName } from "@/lib/productName";
 
 // Per-list Open Graph image (Order G4) — the 1.91:1 link unfurl behind every shared Baloo list link, the
 // broadest growth surface. Upgraded to the editorial "Quiet Field Guide" wide card (lib/sharecard/wideCard,
@@ -43,7 +44,7 @@ export async function GET(_req: Request, { params }: Params) {
         title: list.title,
         subtitle,
         heroUrl: image,
-        items: list.items.map((it) => it.product.name),
+        items: list.items.map((it) => cleanProductName(it.product.name, it.product.brand)),
         ownerName: owner?.displayName ?? null,
         handle: owner?.handle ?? null,
         productCount: count,
@@ -59,7 +60,7 @@ export async function GET(_req: Request, { params }: Params) {
         title: list.title,
         chip: owner ? `@${owner.handle}` : null,
         meta: `${count} ${count === 1 ? "product" : "products"}`,
-        previewItems: list.items.slice(0, 4).map((it) => it.product.name),
+        previewItems: list.items.slice(0, 4).map((it) => cleanProductName(it.product.name, it.product.brand)),
         moreCount: Math.max(0, count - 4),
       }),
       { ...SIZE, headers },

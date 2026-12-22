@@ -36,6 +36,31 @@ export async function cacheSet(key: string, value: CachedResult): Promise<void> 
   }
 }
 
+// Generic JSON variants with a caller-chosen TTL — for small derived payloads that aren't a
+// CachedResult (e.g. the live Open Food Facts search results, keyed by query+country). Same lazy
+// client, same silent no-op without Upstash. A cache miss returns null; a stored empty value (e.g.
+// `[]`) round-trips as itself, so callers can distinguish "nothing cached" from "cached: no hits".
+export async function cacheGetJson<T>(key: string): Promise<T | null> {
+  const c = client();
+  if (!c) return null;
+  try {
+    return (await c.get<T>(`baloo:${key}`)) ?? null;
+  } catch (err) {
+    console.error("cacheGetJson error:", err);
+    return null;
+  }
+}
+
+export async function cacheSetJson<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
+  const c = client();
+  if (!c) return;
+  try {
+    await c.set(`baloo:${key}`, value, { ex: ttlSeconds });
+  } catch (err) {
+    console.error("cacheSetJson error:", err);
+  }
+}
+
 // Plain-string variants for small derived artefacts (e.g. the nutrition context sentence,
 // keyed per product×profile). Same lazy client, same silent no-op without Upstash.
 export async function cacheGetText(key: string): Promise<string | null> {

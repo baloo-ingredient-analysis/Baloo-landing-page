@@ -10,6 +10,7 @@ import { loadCardFonts } from "@/lib/sharecard/cardFonts";
 import { generateAndStoreHero, heroGenerationConfigured } from "@/lib/sharecard/generate";
 import { classifyAndPlanHero } from "@/lib/sharecard/packshotQuality";
 import { claimListHero, setListHero } from "@/lib/sharecard/heroes";
+import { cleanProductName } from "@/lib/productName";
 
 // Per-list Instagram card — the portrait share asset for a public list. `?format=story` gives the 9:16
 // story (1080×1920); the default is the 4:5 feed (1080×1350). Same editorial/designed cards, same image
@@ -99,7 +100,7 @@ export async function GET(req: Request, { params }: Params) {
       : designedCard({
           title: list.title,
           subtitle,
-          items: list.items.map((it) => it.product.name),
+          items: list.items.map((it) => cleanProductName(it.product.name, it.product.brand)),
           ownerName: owner?.displayName ?? null,
           handle: owner?.handle ?? null,
           productCount: count,

@@ -40,6 +40,64 @@ Sign-in · Settings · Moderation. Mobile app screens: still to design.
 ## Guardrail that never moves
 - **Score-free, forever.** No score, rating, traffic-light, or good/bad verdict anywhere. The
   Natural/Processed pill is the only meaningful colour.
+- **Full ingredient list, always.** Never surface or let a product be added without a complete
+  ingredient list — the per-ingredient breakdown is the whole point. Fix an empty search by seeding
+  WIDER, never by loosening the gate.
+
+## Catalog seeding + Mercadona source (19 Dec 2026, branch `feat/seed-catalog-search`, NOT merged)
+Search tested badly on a call ("pesto" → ~2 results, no ingredients) because the catalog was nearly
+empty and cold queries fell back to live OFF. Two parts, both keep the full-ingredient gate intact:
+- **Search polish (Part 1):** OFF result cards now show an ingredient preview line + a "From Open Food
+  Facts · tap to add" label, the live OFF call is cached (`lib/cache.ts` `cacheGetJson/SetJson`,
+  `searchOffCandidatesResult`), and "OFF unreachable" is distinguished from "no results" in
+  `/api/search` + the UIs. Files: `lib/openfoodfacts.ts`, `lib/cache.ts`, `app/api/search/route.ts`,
+  `components/discover/SearchBox.tsx`, `components/lists/ListEditor.tsx`, `lib/i18n/dictionaries.ts`.
+- **Seed wider (Part 2):** `scripts/seed-off.ts` expanded 18 → 149 curated ES/UK products. Real run:
+  **imported 45, reused 17, not found 87** (~42% OFF yield — OFF genuinely lacks complete lists for
+  most ES own-brands, which is the gap Mercadona fills).
+- **Mercadona (Hacendado) source — BUILT + live:** `lib/mercadona.ts` (client+mapper),
+  `lib/mercadonaImport.ts`, `scripts/seed-mercadona.ts` (`npm run db:seed-mercadona`),
+  `lib/mercadona.test.ts` (6 passing). **30 Hacendado products imported into the LIVE catalog** (Miquel
+  said "risk it" on the M0 legal call, 18 Dec). Verified: 3 product pages render the full breakdown
+  (ES→EN, label order, two-axis tags, "what it is"), search "vinagre" returns 11 from our catalog. All
+  tagged `source = 'mercadona'` → removable with `delete from products where source = 'mercadona'`.
+  Batch skewed to oils/vinegars/salts (category-walk order); mayo/sauces/dairy need a higher `--limit`.
+- **New provenance field:** `source?` threaded through `IngestInput`/`ingestAnalysis`; `ProductSource`
+  gained `'mercadona'` (text column, no migration). NOTE: the OFF import path still tags `user_scan`
+  (never set `open_food_facts`) — a one-line follow-up now that the param exists.
+- **Other ES chains surveyed (own API + own data?):** Mercadona is the only major chain exposing **EAN +
+  complete ingredients openly**. **Alcampo** (Ocado, `/api/webproductpagews`) returns ingredients AND a
+  full nutrition panel but NO EAN (internal id → dedup problem). **Carrefour** has ingredients+nutrition+EAN
+  but only via scraping its SPA. Eroski/DIA/ECI = scrape-only, mostly hide EAN. Aggregator shortcut:
+  finditapp.es (15 chains, paid). Details in `[[baloo-data-source-landscape]]`. **Alcampo/Bonpreu (Ocado)
+  DROPPED (22 Dec):** no EAN AND the API is WAF-blocked to server-side requests (403; serves a browser
+  session only), and both are own-brand chains that don't carry Hacendado — so Ocado could never fill the
+  Hacendado nutrition gap anyway.
+- **Nutrition backfill — BUILT + RUN (22 Dec):** `scripts/enrich-off-nutrition.ts`
+  (`npm run db:enrich-off-nutrition --run`; flags take NO `-- ` and use `=`, e.g. `--limit=50`). For any
+  barcoded catalog row with no nutrition panel, re-fetch OFF by barcode and write its nutriments if present.
+  Never overwrites an existing panel (`insertNutritionIfMissing`, onConflictDoNothing). No Claude spend —
+  values copied verbatim (rule B1). New query `getProductsMissingNutrition`. **Ran on the live catalog: 36
+  missing-panel rows scanned → 8 panels written** (mostly Hacendado salts/oils/vinegars); 7 OFF has no panel,
+  21 not in OFF. OFF is thin on Hacendado nutrition — the gap Ocado would have filled if it were accessible;
+  it stays open for ~21 Hacendado rows. Re-run-safe + free, so re-run later to catch OFF additions.
+- **npm flag footgun (fixed 22 Dec):** `npm run <script> -- --flag` silently dropped the flags on PowerShell
+  (an `--run` became a no-op DRY RUN). The 3 new scripts (`off-dump-extract`, `seed-off-dump`,
+  `enrich-off-nutrition`) now ALSO read npm's `npm_config_*`, so the working form is `npm run <script> --run
+  --limit=50` (no `-- `, values with `=`); direct `npx tsx scripts/<script>.ts --run --limit 50` works too.
+- **OFF data-dump seeding path — BUILT (21 Dec 2026), not yet run at scale.** The name-by-name seed only
+  resolved ~42% and hits the OFF API once per product; OFF asks heavy users to take the nightly dump
+  instead. Two free, offline steps that reuse the existing gated import unchanged:
+  `scripts/off-dump-extract.ts` (`npm run db:off-dump-extract --dump=<file>`) streams the gzipped
+  JSONL dump, keeps only ES/UK + complete-ingredients + EAN + usable-name rows, and writes mapped
+  candidates to `data/off-candidates.jsonl` (git-ignored) — no DB, no Claude, no API; then
+  `scripts/seed-off-dump.ts` (`npm run db:seed-off-dump --run --limit=N`) runs `importOffMapped`
+  (analyse + ingest, barcode-keyed) over the candidates, dry-run default, paced, re-run-safe. Only spend
+  is Claude analysis (~$0.04/new product, ~$40/1,000). The name-gate (`isUsableOffName`, shared with live
+  search) and the full-ingredient guardrail are intact. Dump images live in a nested `images` object (no
+  `image_front_url`), so the extract reconstructs the 400px front packshot URL from `front_<lang>.<rev>`.
+  **Next:** download the dump once, extract, then seed in a ~20-product batch to confirm the per-product
+  Claude cost before running thousands. ODbL (share-alike) — legal sign-off before any B2B/paid use.
 
 ## Share cards — current state (28 Oct 2026, branch `fix/bgremove-removebg`)
 - **Built:** packshot ingestion (`products.image_url`); a Claude-vision **packshot quality detector**

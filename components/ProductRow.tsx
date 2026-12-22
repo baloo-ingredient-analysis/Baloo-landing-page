@@ -10,6 +10,7 @@ export function ProductRow({
   brand,
   retailer,
   meta,
+  preview,
   onClick,
   onQuickView,
 }: {
@@ -18,6 +19,7 @@ export function ProductRow({
   brand?: string | null;
   retailer?: string | null;
   meta?: string; // overrides the default brand·retailer join when a caller wants different text
+  preview?: string | null; // a second, quieter line — e.g. an OFF ingredient preview so the row isn't bare
   onClick?: () => void; // when set, the row is a button (analyse-on-tap) instead of a link
   onQuickView?: (slug: string) => void; // catalog rows: plain left-click opens the quick-view drawer
 }) {
@@ -34,6 +36,7 @@ export function ProductRow({
       <span className="min-w-0 flex-1">
         <span className="block truncate font-display text-[17px] leading-tight text-ink">{name}</span>
         {metaLine && <span className="block truncate text-xs text-muted">{metaLine}</span>}
+        {preview && <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted/80">{preview}</span>}
       </span>
       <RowChevron />
     </>

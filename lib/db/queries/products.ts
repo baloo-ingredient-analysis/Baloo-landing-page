@@ -2,9 +2,10 @@
 // null-guard (`const dbi = db(); if (!dbi) ...`), keeping "database optional" visible at the
 // call site. G3's ingestion and product page consume these.
 
-import { and, desc, eq, ilike, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "../index";
 import { ingredientKey } from "../../canonical";
+import type { Nutrition } from "../../schema";
 import {
   ingredients,
   ingredientProfileItems,
@@ -143,6 +144,41 @@ export async function searchProducts(dbi: Db, q: string, limit = 10): Promise<Pr
 export async function getNutritionForProduct(dbi: Db, productId: string) {
   const [row] = await dbi.select().from(nutrition).where(eq(nutrition.productId, productId)).limit(1);
   return row ?? null;
+}
+
+// Catalog rows that have a barcode but NO nutrition panel — the set the OFF nutrition backfill can fill
+// (re-fetch OFF by barcode, write its nutriments if present). Barcode-only: without it we can't look the
+// product up in OFF. Newest first so a capped run touches the freshest rows.
+export async function getProductsMissingNutrition(
+  dbi: Db,
+  limit = 100,
+): Promise<{ id: string; name: string; barcode: string }[]> {
+  const rows = await dbi
+    .select({ id: products.id, name: products.name, barcode: products.barcode })
+    .from(products)
+    .leftJoin(nutrition, eq(nutrition.productId, products.id))
+    .where(and(isNotNull(products.barcode), isNull(nutrition.productId)))
+    .orderBy(desc(products.createdAt))
+    .limit(limit);
+  return rows.flatMap((r) => (r.barcode ? [{ id: r.id, name: r.name, barcode: r.barcode }] : []));
+}
+
+/** Insert a nutrition panel for a product, but NEVER overwrite one that already exists (onConflictDoNothing
+ *  on the productId primary key). Values are copied verbatim — the caller passes a panel read as printed,
+ *  never computed (nutrition rule B1). Returns true only when a row was actually written. */
+export async function insertNutritionIfMissing(dbi: Db, productId: string, n: Nutrition): Promise<boolean> {
+  if (!n.nutrients?.length) return false;
+  const res = await dbi
+    .insert(nutrition)
+    .values({
+      productId,
+      servingSize: n.serving_size ?? null,
+      per: n.per ?? "100g",
+      nutrients: n.nutrients,
+    })
+    .onConflictDoNothing()
+    .returning({ productId: nutrition.productId });
+  return res.length > 0;
 }
 
 export type ProductPageItem = {

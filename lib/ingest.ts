@@ -11,6 +11,7 @@ import {
   ingredients as ingredientsTable,
   nutrition as nutritionTable,
   products as productsTable,
+  type ProductSource,
 } from "./db/schema";
 import { upsertProductByCanonicalKey } from "./db/queries/products";
 import { upsertOffer } from "./db/queries/offers";
@@ -39,6 +40,9 @@ export type IngestInput = {
   // Sales markets (OFF countries_tags, humanised). Drives the ES/UK market gate in search. OFF-sourced
   // products carry it; the paste/retailer flows leave it null (unknown → never hidden).
   countries?: string[] | null;
+  // Provenance of a NEW catalog row ("first imported through"). Defaults to user_scan (the paste flow).
+  // On a merge onto an existing row the stored source is kept (see upsert), so this only tags first sight.
+  source?: ProductSource;
 };
 
 export async function ingestAnalysis(
@@ -78,7 +82,7 @@ export async function ingestAnalysis(
       retailer: input.retailer ?? null,
       imageUrl,
       countries: input.countries ?? null,
-      source: "user_scan",
+      source: input.source ?? "user_scan",
     });
 
     // Record this retailer's listing as an offer (Order P1). A second retailer scanning the same

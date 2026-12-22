@@ -10,6 +10,7 @@
 // every style inline, colours literal. Fonts loaded by the caller via loadCardFonts().
 
 import React from "react";
+import { truncateName } from "../productName";
 
 const INK = "#2D2417";
 const MUTED = "#766753";
@@ -200,7 +201,7 @@ export function wideCard(p: WideCardProps) {
                 <div style={{ display: "flex", width: 44, fontFamily: "Playfair Display", fontWeight: 600, fontSize: 30, color: GREEN }}>
                   {String(i + 1).padStart(2, "0")}
                 </div>
-                <div style={{ display: "flex", fontSize: 28, fontWeight: 600, color: INK }}>{clip(name, 30)}</div>
+                <div style={{ display: "flex", fontSize: 28, fontWeight: 600, color: INK }}>{truncateName(name, 30)}</div>
               </div>
             ))}
             {more > 0 ? (

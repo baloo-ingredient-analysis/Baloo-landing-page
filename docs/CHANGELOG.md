@@ -7,6 +7,44 @@
 
 ## Beta hardening track (shipped to `main`, newest first)
 
+### Session 18–19 Dec 2026 — catalog seeding + Mercadona source — `feat/seed-catalog-search` (ON BRANCH, not merged; seed data already live in prod)
+- **Why:** search tested badly on a call ("pesto" → ~2 results, no ingredients) — the catalog was nearly
+  empty, so cold queries fell back to live OFF. Fix = fill the catalog WIDER; the full-ingredient gate
+  stays untouched (never surface a product without a complete list).
+- **Live-OFF search polish.** OFF result cards now show an ingredient preview + a "From Open Food Facts ·
+  tap to add" label; the live OFF call is cached (`lib/cache.ts` `cacheGetJson/SetJson`); "OFF
+  unreachable" is distinguished from "no results" through `/api/search` into the Discover + list-editor UIs.
+- **Seed widened 18 → 149** curated ES/UK products (`scripts/seed-off.ts`). Real run: imported 45, reused
+  17, not found 87 (~42% OFF yield — OFF lacks complete lists for most ES own-brands).
+- **New Mercadona (Hacendado) source** — `lib/mercadona.ts` (client+mapper), `lib/mercadonaImport.ts`,
+  `scripts/seed-mercadona.ts` (`npm run db:seed-mercadona`, dry-run default), `lib/mercadona.test.ts` (6
+  passing). Mercadona's open API gives clean brand + EAN + label-order ingredients + 3600px photos; the
+  EAN means a Mercadona import merges onto an existing OFF row. **30 Hacendado products imported to the
+  live catalog** (M0 legal call: Miquel said "risk it"). Verified on the running app — product pages
+  render the full ES→EN breakdown; "vinagre" returns 11 catalog products.
+- **Provenance field** — `source?` threaded through `ingestAnalysis`; `ProductSource` gained `'mercadona'`
+  (text column, no migration). Mercadona rows are tagged, so the set is removable if the legal call
+  reverses. (OFF imports still tag `user_scan` — a one-line follow-up now the param exists.)
+- **OFF nutrition backfill (22 Dec)** — `scripts/enrich-off-nutrition.ts` (`npm run db:enrich-off-nutrition`,
+  dry-run default, `--limit`, `--run`). Fills the nutrition panel on any barcoded catalog row that lacks one by
+  re-fetching OFF by barcode (Mercadona imports land ingredients+EAN but no numeric panel). Never overwrites an
+  existing panel; no Claude spend (values verbatim, rule B1). New query `getProductsMissingNutrition` +
+  `insertNutritionIfMissing`. Chosen over Alcampo/Bonpreu (Ocado), which were DROPPED as a source: the Ocado API
+  is WAF-blocked to server-side requests (403, browser-session-only) and those own-brand chains don't carry
+  Hacendado, so they could never fill the gap anyway. Ran on the live catalog: 36 missing-panel rows → 8 panels
+  written. Flag form: `npm run db:enrich-off-nutrition --run --limit=50` (no `-- `, values with `=`) — npm drops
+  `-- --flag` on PowerShell, so all 3 new scripts also read `npm_config_*`.
+- **OFF data-dump seeding path (21 Dec)** — the real fix for the ~42% name-resolution yield. Two free,
+  offline steps that reuse the existing gated import unchanged: `scripts/off-dump-extract.ts`
+  (`npm run db:off-dump-extract`) streams the nightly gzipped JSONL dump and writes ES/UK +
+  complete-ingredient + EAN + usable-name candidates to `data/off-candidates.jsonl` (no DB/Claude/API);
+  `scripts/seed-off-dump.ts` (`npm run db:seed-off-dump`) runs `importOffMapped` over them (dry-run
+  default, `--limit`, paced, re-run-safe). Shared `isUsableOffName` (discontinued/"undefined" filter)
+  now backs BOTH the live search gate and the dump extract. Dump rows carry no `image_front_url`, so the
+  extract rebuilds the 400px front packshot URL from the nested `images` (`front_<lang>.<rev>`).
+  Verified: typecheck clean, 14/14 `lib/openfoodfacts` tests pass, synthetic-dump smoke test keeps the
+  right rows and drops foreign/short-EAN/undefined/discontinued. Not yet run against the real dump.
+
 ### Session 2 Nov 2026 — share-card quality pass + a real font bug — `fix/bgremove-removebg`
 - **Found + fixed: list cards never loaded their fonts in the Node runtime.** `cardFonts.ts` (and the
   backdrop loader) used `fetch(new URL('./asset', import.meta.url))`, which throws in Node, so every list
