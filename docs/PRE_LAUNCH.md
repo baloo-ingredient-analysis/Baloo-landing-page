@@ -28,13 +28,9 @@ remote should point at the new URL.
   side-effect that can silently break prod.)*
 
 ## 1 · Vercel env + firewall — M
-- [ ] **Upstash Redis REST vars** — Settings → Environment Variables: `UPSTASH_REDIS_REST_URL` +
-  `UPSTASH_REDIS_REST_TOKEN`. **Until these exist, all rate-limiting (S1 + S4), the homepage board, and
-  the caches are inert.** The Vercel Redis integration exposes `REDIS_URL`, which the code does *not*
-  read — the REST pair is required.
-  **Check this first (22 Dec 2026):** live timings suggest the pair IS set but points to a Redis host that
-  no longer answers, so rate limiting is off in production. Open the database in Upstash. If it is gone,
-  create a new one, update both variables and redeploy.
+- [x] **Upstash Redis REST vars** — `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` set on Vercel;
+  rate limiting verified live on 22 Dec 2026. The code does *not* read `REDIS_URL`. Upstash deletes free
+  databases after 14 days without activity: recheck before launch, or move to a paid plan.
 - [ ] Confirm the rest are present: `DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`,
   `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, `FIRECRAWL_API_KEY`.
 - [ ] Firewall → enable **WAF / Attack Challenge Mode** (S5 leftover).

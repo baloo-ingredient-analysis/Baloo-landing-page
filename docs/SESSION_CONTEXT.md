@@ -23,10 +23,12 @@
      `xx:casa-tarradellas` and `en:spain`. Brand search and the ES/UK filter had been failing silently.
      Fixed in `lib/openfoodfacts.ts` (`brandClause`, `cleanOffBrand`), and rejected queries are now logged.
      The barcode API still uses the old names (checked 22 Dec), so `mapOffProduct` must stay as it is.
-  2. **Every production search took about 14s.** The likely cause is that the Upstash variables on Vercel
-     point to a Redis host that no longer answers. `lib/redis.ts` is now the one shared client and gives up
-     quickly (one retry, 1s limit). **Miquel still has to fix the database itself:** until then there is no
-     caching, no homepage board and no rate limiting on the paid routes.
+  2. **Every production search took about 14s** because Upstash had deleted the free Redis database (it does
+     so after 14 days without activity). Miquel created a new one on 22 Dec; verified live: 30 searches pass,
+     then HTTP 429. `lib/redis.ts` is the one shared client and gives up quickly if this happens again, but
+     caching and rate limits stay off until the database is recreated and Vercel is redeployed.
+- **Domain:** which one to use is undecided, so do not point the app at any domain or raise it as a next
+  step until Miquel says it is chosen. Email setup waits for that too. (`baloo.life` expired 15 Dec 2026.)
 - **Production URL:** `baloo-web-git-main-pitelet.vercel.app`. `baloo-web.vercel.app` is someone else's site.
 
 ## Where things live (so nothing gets re-derived)
@@ -178,10 +180,9 @@ empty and cold queries fell back to live OFF. Two parts, both keep the full-ingr
   quality detector drops messy OFF packshots, so richer packshots are the lever for fuller scenes.)
 
 ## Live launch blocker
-- **baloo.life still serves the OLD Figma Make pitch deck, not the Vercel app** → all SEO + llms.txt /
-  AI-bot text is inert live until the domain points at Vercel. Owner: Miquel. The rest of the remaining
-  launch work is ops/decisions in `docs/PRE_LAUNCH.md` (owners M = Miquel, J = Jitain); the code side
-  (beta features + S-series hardening) is code-complete.
+- **No domain points at the app, and the choice of domain is open** (see "Current state"). SEO and llms.txt / AI-bot text have no effect until a domain is
+  connected. The rest of the remaining launch work is ops/decisions in `docs/PRE_LAUNCH.md` (owners M =
+  Miquel, J = Jitain); the code side (beta features + S-series hardening) is code-complete.
 
 ## People
 - **Miquel** — owns the web (solo; newer to some infra, learning). Writes in Spanish; wants SHORT,
