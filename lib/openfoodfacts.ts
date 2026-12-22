@@ -232,7 +232,11 @@ async function offFetch(url: string): Promise<unknown | null> {
       headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
       signal: controller.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      // Log it: OFF renamed its search fields once and the resulting 400s went unnoticed.
+      console.error(`Open Food Facts returned ${res.status} for ${new URL(url).pathname}`);
+      return null;
+    }
     return await res.json();
   } catch {
     return null;
@@ -294,7 +298,7 @@ const OFF_SEARCH = "https://search.openfoodfacts.org/search";
 // just absorbs repeated/popular queries and smooths over brief OFF hiccups. No-op without Upstash.
 const OFF_SEARCH_CACHE_TTL = 60 * 60; // 1 hour
 
-// Beta markets: Spain + UK ONLY. Two shapes: raw OFF `countries_tags` (for search hits) and the
+// Beta markets: Spain + UK ONLY. Two shapes: raw OFF country tags (for search hits) and the
 // humanised form `cleanTags` stores on a product (`products.countries`). Keep them in lockstep.
 export const BETA_MARKET_TAGS = ["en:spain", "en:united-kingdom"];
 export const BETA_MARKET_SLUGS = ["spain", "united kingdom"];
@@ -319,7 +323,7 @@ export function isBetaMarket(countries: string[] | null | undefined): boolean {
   return countries.some((c) => BETA_MARKET_SLUGS.includes(c.trim().toLowerCase()));
 }
 
-// Map a viewer's ISO country (Vercel geo) to the OFF `countries_tags` slug (en:<slug>), so search is
+// Map a viewer's ISO country (Vercel geo) to the OFF country tag slug (en:<slug>), so search is
 // scoped to the products actually sold where the user is — the same product's ingredients differ by
 // market, and a generic query like "pizza" should surface local brands (Casa Tarradellas), not the
 // globally-popular ones. Only the markets we care about; unknown → global search.
@@ -333,7 +337,7 @@ const COUNTRY_TAG: Record<string, string> = {
 /** Search OFF by name → deduped product candidates. Three things make this robust across ALL brands:
  *  (1) we search the viewer's local market AND globally, then merge local-first — so local brands
  *  (Hacendado) surface for a generic query while international brands (Terrasana, mostly non-Spanish on
- *  OFF) are still fully covered; (2) a PRECISE brand-scoped pass (`brands_tags:"…"`) that leads the
+ *  OFF) are still fully covered; (2) a PRECISE brand-scoped pass (`brandClause`) that leads the
  *  results when the query is a multi-word brand — free-text alone is noisy there ("casa tarradellas"
  *  matches the token "casa" everywhere: ~3400 false hits vs ~70 real ones, so the real products get
  *  buried); (3) NO language filter — a Dutch/French product is kept, and its ingredient names are
@@ -350,7 +354,7 @@ export async function searchOffCandidatesResult(
   // Upstash cache: absorb repeated/popular queries and smooth over brief OFF hiccups. Only reachable
   // results are cached (including a reachable-but-empty []), so an unreachable blip is never cached as
   // "no results". No-op without Upstash — then this is exactly the uncached path.
-  const cacheKey = `off:search:v1:${(country ?? "").toLowerCase()}:${limit}:${q.toLowerCase()}`;
+  const cacheKey = `off:search:v2:${(country ?? "").toLowerCase()}:${limit}:${q.toLowerCase()}`;
   const cached = await cacheGetJson<OffCandidate[]>(cacheKey);
   if (cached) return { candidates: cached, reachable: true };
 
@@ -399,20 +403,20 @@ export async function searchOffCandidates(
 }
 
 /** One OFF search pass, quality-filtered + popularity-ranked. `brand:true` runs a precise fielded
- *  `brands_tags:"<normalized>"` query; otherwise free-text, optionally scoped to a country. Returns all
+ *  `brandClause` query; otherwise free-text, optionally scoped to a country. Returns all
  *  passing candidates; the caller merges + dedupes across passes. */
 async function runOffSearch(
   query: string,
   opts: { countryTag?: string | null; brand?: boolean } = {},
 ): Promise<{ candidates: OffCandidate[]; ok: boolean }> {
-  // Country scoping (and the brand field) are Lucene clauses INSIDE q — the &countries_tags= query
-  // param does not filter.
+  // Country scoping (and the brand field) are Lucene clauses INSIDE q. Search-a-licious names these
+  // fields `brands` and `countries`; the barcode API (mapOffProduct) still uses the `*_tags` names.
   const lucene = opts.brand
-    ? `brands_tags:"${normalizeBrandTag(query)}"`
-    : query + (opts.countryTag ? ` countries_tags:"${opts.countryTag}"` : "");
+    ? brandClause(query)
+    : query + (opts.countryTag ? ` countries:"${opts.countryTag}"` : "");
   const url =
     `${OFF_SEARCH}?q=${encodeURIComponent(lucene)}` +
-    `&page_size=25&fields=code,product_name,product_name_en,product_name_es,brands,quantity,states_tags,completeness,popularity_key,countries_tags,ingredients_text,ingredients_text_en,ingredients_text_es`;
+    `&page_size=25&fields=code,product_name,product_name_en,product_name_es,brands,quantity,states_tags,completeness,popularity_key,countries,ingredients_text,ingredients_text_en,ingredients_text_es`;
   const data = (await offFetch(url)) as { hits?: Record<string, unknown>[] } | null;
   if (!data) return { candidates: [], ok: false }; // fetch failed/timed out → OFF unreachable
   if (!Array.isArray(data.hits)) return { candidates: [], ok: true }; // OFF answered, nothing usable
@@ -420,7 +424,7 @@ async function runOffSearch(
   // QUALITY GATE: require a COMPLETE ingredient list (so Analyse never dead-ends), drop empty/garbage
   // records, AND require the product to be sold in a BETA MARKET (Spain or UK). The beta serves ES/UK
   // only, so foreign-market clones (a Finnish/German/Chinese Coke Zero) are dropped rather than shown
-  // with unfamiliar recipes. Search hits carry raw `countries_tags` ("en:finland") — require an
+  // with unfamiliar recipes. Search hits carry raw `countries` tags ("en:finland") — require an
   // explicit ES/UK tag (no market tag at all → drop; an OFF product missing its market is junk here).
   const rows: { c: OffCandidate; pop: number; completeness: number; i: number }[] = [];
   data.hits.forEach((h, i) => {
@@ -433,7 +437,7 @@ async function runOffSearch(
     // with NO country tag is kept (unknown → don't hide): OFF's tagging is patchy, and dropping every
     // untagged product wrongly buries Spanish brands (Casa Tarradellas) whose entries lack the tag.
     // Same rule as the catalog gate (isBetaMarket), just on raw tags.
-    const ctags = Array.isArray(h.countries_tags) ? (h.countries_tags as unknown[]).map(String) : [];
+    const ctags = Array.isArray(h.countries) ? (h.countries as unknown[]).map(String) : [];
     if (ctags.length > 0 && !ctags.some((t) => BETA_MARKET_TAGS.includes(t))) return; // known-foreign
 
     const barcode = String(h.code ?? "").replace(/\D/g, "");
@@ -443,10 +447,7 @@ async function runOffSearch(
       .trim();
     if (barcode.length < 8 || !isUsableOffName(name)) return; // present, not "undefined", not discontinued
 
-    const brands = h.brands;
-    const brand = Array.isArray(brands)
-      ? (typeof brands[0] === "string" ? brands[0] : null)
-      : firstOf(brands);
+    const brand = cleanOffBrand(h.brands);
     const pop = typeof h.popularity_key === "number" ? h.popularity_key : 0;
     const quantity = typeof h.quantity === "string" && h.quantity.trim() ? h.quantity.trim() : null;
     // A short ingredient preview for the card — prefer EN/ES text, fall back to the default-language
@@ -484,7 +485,7 @@ export type OffRawCandidate = OffCandidate & {
  *  /compare tool can show "178 in OFF, showing 25" and compare recall/precision across query modes). */
 export type OffRawResult = { total: number; candidates: OffRawCandidate[]; queried: string };
 
-/** Normalise a brand name to OFF's `brands_tags` slug: accents folded, lowercased, non-alphanumerics
+/** Normalise a brand name to OFF's brand slug: accents folded, lowercased, non-alphanumerics
  *  collapsed to dashes ("Casa Tarradellas" -> "casa-tarradellas", "Nestlé" -> "nestle"). This is the
  *  key to a PRECISE brand search — the brand-search experiment (Jitain's Possibility 1/2). */
 export function normalizeBrandTag(s: string): string {
@@ -496,11 +497,32 @@ export function normalizeBrandTag(s: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+/** The precise brand query. OFF matches brand tags exactly, case included, and files one brand under
+ *  several spellings ("casa-tarradellas" 17 products, "Casa Tarradellas" 47), so ask for each. */
+export function brandClause(query: string): string {
+  const typed = query.replace(/["\\]/g, " ").replace(/\s+/g, " ").trim();
+  const spellings = new Set([normalizeBrandTag(typed), typed, titleCase(typed)].filter(Boolean));
+  return `brands:(${[...spellings].map((b) => `"xx:${b}"`).join(" OR ")})`;
+}
+
+function titleCase(s: string): string {
+  return s.replace(/(^|\s)(\p{L})/gu, (_, gap: string, ch: string) => gap + ch.toUpperCase());
+}
+
+/** Display name for a search hit's brand: "xx:Tesco" -> "Tesco", "xx:jamie-oliver" -> "Jamie Oliver". */
+export function cleanOffBrand(brands: unknown): string | null {
+  const first = Array.isArray(brands) ? brands[0] : firstOf(brands);
+  if (typeof first !== "string") return null;
+  const name = first.replace(/^[a-z]{2}:/, "").trim();
+  if (!name) return null;
+  return name === name.toLowerCase() ? titleCase(name.replace(/-/g, " ")) : name;
+}
+
 /** UNFILTERED OFF search (comparison tool, per Jitain): exactly what search-a-licious returns for the
  *  query, in OFF's own rank order — NO quality gate, NO dedup, NO country scope. `mode` picks the query
  *  shape being compared:
  *    • "text"  — free-text `q=<query>` (what the live pipeline uses).
- *    • "brand" — fielded `q=brands_tags:"<normalized>"`: precise brand match. On multi-word brands
+ *    • "brand" — fielded `brandClause` query: precise brand match. On multi-word brands
  *                free-text is noisy (matches the token "casa" everywhere → thousands of false hits),
  *                while the brand tag returns only that brand's products.
  *  Only floor: a row needs a barcode + name to render. */
@@ -511,7 +533,7 @@ export async function searchOffRaw(
 ): Promise<OffRawResult> {
   const raw = query.trim();
   if (raw.length < 2) return { total: 0, candidates: [], queried: "" };
-  const lucene = mode === "brand" ? `brands_tags:"${normalizeBrandTag(raw)}"` : raw;
+  const lucene = mode === "brand" ? brandClause(raw) : raw;
   const url =
     `${OFF_SEARCH}?q=${encodeURIComponent(lucene)}` +
     `&page_size=${Math.min(Math.max(limit, 1), 50)}` +
@@ -526,10 +548,7 @@ export async function searchOffRaw(
     const name = String(h.product_name_en || h.product_name || "").replace(/\s+/g, " ").trim();
     if (barcode.length < 8 || !name) continue; // still need something to show
 
-    const brands = h.brands;
-    const brand = Array.isArray(brands)
-      ? (typeof brands[0] === "string" ? brands[0] : null)
-      : firstOf(brands);
+    const brand = cleanOffBrand(h.brands);
     const quantity = typeof h.quantity === "string" && h.quantity.trim() ? h.quantity.trim() : null;
     const states = Array.isArray(h.states_tags) ? (h.states_tags as unknown[]) : [];
     const completeness = typeof h.completeness === "number" ? h.completeness : 0;

@@ -13,17 +13,17 @@
 The repo moved into the `baloo-ingredient-analysis` org; pushes still work via a redirect but the
 remote should point at the new URL.
 
-- [ ] Repoint the remote:
+- [x] Repoint the remote (verified 22 Dec 2026):
   ```bash
   git remote set-url origin https://github.com/baloo-ingredient-analysis/Baloo-landing-page.git
   ```
-- [ ] Verify (two separate lines — PowerShell rejects `&&`):
+- [x] Verify (two separate lines — PowerShell rejects `&&`):
   ```
   git remote -v
   git fetch origin
   ```
   `fetch` should complete with **no** "repository moved" warning.
-- [ ] **Confirm Vercel still deploys from the new repo:** Vercel → project → Settings → Git → points at
+- [x] **Confirm Vercel still deploys from the new repo** (PR #47 deployed from it on 22 Dec 2026)**:** Vercel → project → Settings → Git → points at
   `baloo-ingredient-analysis/Baloo-landing-page`. Re-link if auto-deploys stopped. *(The one transfer
   side-effect that can silently break prod.)*
 
@@ -32,6 +32,9 @@ remote should point at the new URL.
   `UPSTASH_REDIS_REST_TOKEN`. **Until these exist, all rate-limiting (S1 + S4), the homepage board, and
   the caches are inert.** The Vercel Redis integration exposes `REDIS_URL`, which the code does *not*
   read — the REST pair is required.
+  **Check this first (22 Dec 2026):** live timings suggest the pair IS set but points to a Redis host that
+  no longer answers, so rate limiting is off in production. Open the database in Upstash. If it is gone,
+  create a new one, update both variables and redeploy.
 - [ ] Confirm the rest are present: `DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`,
   `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, `FIRECRAWL_API_KEY`.
 - [ ] Firewall → enable **WAF / Attack Challenge Mode** (S5 leftover).
@@ -85,15 +88,12 @@ Tooling is shipped (`npm run db:seed-supply`, dry-run by default). Blocked on:
 - [ ] **`role` microlabel** on ingredient rows — keep, or drop as V3 does?
 - [ ] **Comments / feed / moderation at launch** — keep exposed or de-emphasise? *(CC rec: keep comments
   + moderation on, keep the feed but de-emphasise — search is the front door.)*
-- [ ] **Semantic search infra (L3)** — pgvector embeddings vs LLM-rerank over pg_trgm. Decide at L3 plan
-  time.
+- [x] **Semantic search infra (L3)** — decided and shipped: pgvector embeddings.
 
 ---
 
 ## Still on the code side (not blocking, no owner input needed)
-- **S6 — Sentry** wiring (needs a `SENTRY_DSN` from M, but the instrumentation is CC's to add).
-- **N1 — in-app notifications** (Tier B; the `activity` table already seeds it).
-- **L3 — semantic search** (Tier B; gated on decision 7).
-- L2 follow-ups: portrait/IG card, profile + product share cards, product-page share mount.
+- **S6 — Sentry**: wiring is done; it needs `SENTRY_DSN` + `NEXT_PUBLIC_SENTRY_DSN` from M.
+- Shipped since this list was written: N1 notifications, L3 semantic search, and the L2 share-card follow-ups.
 
 _Keep this in sync as items land; the authoritative feature record is `docs/CHANGELOG.md`._
