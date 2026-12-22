@@ -6,6 +6,7 @@ import { getProfileById } from "@/lib/db/queries/profiles";
 import { createList, getListsByOwnerWithCounts } from "@/lib/db/queries/lists";
 import { recordActivity } from "@/lib/db/queries/activity";
 import { listSlug } from "@/lib/slug";
+import { cleanText, MAX_TEXT } from "@/lib/validate";
 
 // GET my lists (editor + Add-to-list picker). POST create a list.
 export async function GET() {
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
-  const title = (body.title ?? "").trim().slice(0, 120) || "Untitled list";
+  const title = cleanText(body.title, 120) ?? "Untitled list";
 
   // Retry once or twice on the (rare) slug collision.
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -43,8 +44,8 @@ export async function POST(req: Request) {
         ownerId: gate.user.id,
         title,
         slug: listSlug(title),
-        description: body.description?.trim() || undefined,
-        isPublic: body.isPublic ?? false,
+        description: cleanText(body.description, MAX_TEXT.listDescription) ?? undefined,
+        isPublic: body.isPublic === true,
       });
       await recordActivity(dbi, {
         actorId: gate.user.id,

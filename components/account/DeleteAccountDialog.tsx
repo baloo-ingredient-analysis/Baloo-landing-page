@@ -28,7 +28,7 @@ export function DeleteAccountDialog({ handle, onClose }: { handle: string; onClo
         return;
       }
       // The auth user is gone; drop the local session so the UI doesn't keep a dead one around.
-      await supabaseBrowser()?.auth.signOut();
+      await (await supabaseBrowser())?.auth.signOut();
       router.push("/");
       router.refresh();
     } catch {

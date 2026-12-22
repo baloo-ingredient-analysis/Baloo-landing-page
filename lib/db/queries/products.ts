@@ -5,6 +5,7 @@
 import { and, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "../index";
 import { ingredientKey } from "../../canonical";
+import { isUuid } from "../../validate";
 import type { Nutrition } from "../../schema";
 import {
   ingredients,
@@ -12,6 +13,7 @@ import {
   ingredientProfiles,
   nutrition,
   offers,
+  productColumns,
   products,
   type AnalysisStatus,
   type IngredientProfileItem,
@@ -34,22 +36,23 @@ export async function upsertProductByCanonicalKey(
       target: products.canonicalKey,
       set: {
         name: values.name,
-        brand: values.brand ?? null,
-        retailer: values.retailer ?? null,
-        barcode: values.barcode ?? null,
-        // A later scan without a photo must NOT wipe a good packshot: keep the existing image when the
-        // incoming one is null; a real new image still refreshes it ("may improve between scans").
+        // A later scan that lacks a field must NOT wipe what an earlier one knew: a paste carries no
+        // barcode, brand or sales markets. Keep the stored value when the incoming one is null; a real
+        // new value still refreshes it ("may improve between scans").
+        brand: sql`coalesce(excluded.brand, ${products.brand})`,
+        retailer: sql`coalesce(excluded.retailer, ${products.retailer})`,
+        barcode: sql`coalesce(excluded.barcode, ${products.barcode})`,
         imageUrl: sql`coalesce(excluded.image_url, ${products.imageUrl})`,
-        countries: values.countries ?? null,
+        countries: sql`coalesce(excluded.countries, ${products.countries})`,
       },
     })
-    .returning();
+    .returning(productColumns);
   return row;
 }
 
 export async function getProductBySlugOrKey(dbi: Db, slugOrKey: string): Promise<Product | null> {
   const [row] = await dbi
-    .select()
+    .select(productColumns)
     .from(products)
     .where(or(eq(products.slug, slugOrKey), eq(products.canonicalKey, slugOrKey)))
     .limit(1);
@@ -57,7 +60,8 @@ export async function getProductBySlugOrKey(dbi: Db, slugOrKey: string): Promise
 }
 
 export async function getProductById(dbi: Db, id: string): Promise<Product | null> {
-  const [row] = await dbi.select().from(products).where(eq(products.id, id)).limit(1);
+  if (!isUuid(id)) return null;
+  const [row] = await dbi.select(productColumns).from(products).where(eq(products.id, id)).limit(1);
   return row ?? null;
 }
 
@@ -114,7 +118,7 @@ export async function getActiveProfileWithItems(
 
 // The discover page's "New on Baloo" strip (Order G5).
 export async function getRecentProducts(dbi: Db, limit = 8): Promise<Product[]> {
-  return dbi.select().from(products).orderBy(desc(products.createdAt)).limit(limit);
+  return dbi.select(productColumns).from(products).orderBy(desc(products.createdAt)).limit(limit);
 }
 
 // Sitemap (SEO): every ANALYSED product's slug + last-modified. 'done' only — a pending/placeholder
@@ -129,15 +133,20 @@ export async function getProductSitemapEntries(
   return rows.map((r) => ({ slug: r.slug, lastmod: r.analysedAt ?? r.createdAt }));
 }
 
+// "contains" pattern for ILIKE. % and _ are wildcards there, so a search for "100%" must escape them.
+export function likePattern(term: string): string {
+  return `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+}
+
 // Product picker search (Order G4) — powers the editor's "Add via search". Name match, newest
 // first. (G5 upgrades this to full-text over brand/name + lists.)
 export async function searchProducts(dbi: Db, q: string, limit = 10): Promise<Product[]> {
   const term = q.trim();
   if (term.length < 2) return [];
   return dbi
-    .select()
+    .select(productColumns)
     .from(products)
-    .where(ilike(products.name, `%${term}%`))
+    .where(ilike(products.name, likePattern(term)))
     .limit(limit);
 }
 

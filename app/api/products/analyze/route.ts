@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { isCurrentUserAdmin, requireUser } from "@/lib/auth";
 import { runAnalysisForProduct } from "@/lib/analysis/runForProduct";
 import { checkLimit, tooMany } from "@/lib/ratelimit";
 
@@ -27,6 +27,12 @@ export async function POST(req: Request) {
   }
   if (!body.productId) return NextResponse.json({ error: "bad_request" }, { status: 400 });
 
-  const result = await runAnalysisForProduct(body.productId, { force: body.force });
+  // Re-running a product that already has an analysis only costs money, so `force` is for admins.
+  const force = body.force === true;
+  if (force && !(await isCurrentUserAdmin())) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+
+  const result = await runAnalysisForProduct(body.productId, { force });
   return NextResponse.json(result, { status: result.status === "failed" ? 422 : 200 });
 }

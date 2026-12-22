@@ -56,7 +56,9 @@ describe("redisClient", () => {
 
   it("still returns stored values from a healthy host", async () => {
     const url = await listen((req, res) => {
-      const reply = { result: Buffer.from('["a"]').toString("base64") };
+      // Like the real service: base64 only when the client asks for it.
+      const encoded = req.headers["upstash-encoding"] === "base64";
+      const reply = { result: encoded ? Buffer.from('["a"]').toString("base64") : '["a"]' };
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify(req.url?.endsWith("/pipeline") ? [reply] : reply)); // the SDK auto-batches
     });

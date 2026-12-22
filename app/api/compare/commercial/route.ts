@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { lookupCommercialMany, commercialDbEnabled, commercialDbProvider } from "@/lib/commercialdb";
+import { checkLimit, clientIp, tooMany } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -12,6 +13,9 @@ export async function POST(req: Request) {
   if (!commercialDbEnabled()) {
     return NextResponse.json({ configured: false, provider: null, results: [] });
   }
+  const rl = await checkLimit("compare", clientIp(req)); // paid lookups
+  if (!rl.ok) return tooMany(rl.reset);
+
   let body: { barcodes?: unknown };
   try {
     body = await req.json();

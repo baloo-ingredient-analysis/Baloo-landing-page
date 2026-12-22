@@ -23,14 +23,10 @@ export default function ResetPasswordPage() {
 
   // Confirm the recovery session exists before showing the form.
   useEffect(() => {
-    const sb = supabaseBrowser();
-    if (!sb) {
-      setState("invalid");
-      return;
-    }
     let live = true;
-    sb.auth.getUser().then(({ data }) => {
-      if (live) setState(data.user ? "ready" : "invalid");
+    void supabaseBrowser().then(async (sb) => {
+      const user = sb ? (await sb.auth.getUser()).data.user : null;
+      if (live) setState(user ? "ready" : "invalid");
     });
     return () => {
       live = false;
@@ -38,17 +34,17 @@ export default function ResetPasswordPage() {
   }, []);
 
   async function submit() {
-    const sb = supabaseBrowser();
-    if (!sb || busy) return;
+    if (busy) return;
     if (password.length < 6) {
       setError("Passwords need at least 6 characters.");
       return;
     }
     setBusy(true);
     setError(null);
-    const { error } = await sb.auth.updateUser({ password });
+    const sb = await supabaseBrowser();
+    const failed = !sb || !!(await sb.auth.updateUser({ password })).error;
     setBusy(false);
-    if (error) {
+    if (failed) {
       setError("That didn't work — the link may have expired. Request a new one from sign in.");
       return;
     }

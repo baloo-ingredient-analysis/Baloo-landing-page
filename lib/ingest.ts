@@ -92,12 +92,6 @@ export async function ingestAnalysis(
       await upsertOffer(dbi, { productId: product.id, retailer: input.retailer, url: input.url });
     }
 
-    // The canonical analysis is by definition complete once we ingest it.
-    await dbi
-      .update(productsTable)
-      .set({ analysisStatus: "done", analysedAt: sql`now()` })
-      .where(eq(productsTable.id, product.id));
-
     // Fill the product-INDEPENDENT ingredient cache once (what_it_is reused across products).
     await cacheIngredients(dbi, input.ingredients);
 
@@ -149,6 +143,13 @@ export async function ingestAnalysis(
           .onConflictDoNothing();
       }
     }
+
+    // Mark it done only now, with the profile stored: `done` is what lets the extract short-circuit and
+    // the sitemap trust this product, so it must never point at a product with no ingredients.
+    await dbi
+      .update(productsTable)
+      .set({ analysisStatus: "done", analysedAt: sql`now()` })
+      .where(eq(productsTable.id, product.id));
 
     // Semantic-search embedding (SS1). Best-effort: null without OPENAI_API_KEY and it swallows its
     // own errors, so it never affects the catalog write. Recomputed on re-ingest to stay fresh.

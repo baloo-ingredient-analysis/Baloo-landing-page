@@ -24,9 +24,6 @@ export function siteUrl(): string {
 // Cache time-to-live: 7 days, per the brief.
 export const CACHE_TTL_SECONDS = 7 * 24 * 60 * 60;
 
-// API routes do a Firecrawl scrape + one or two Claude calls; give them room.
-export const ROUTE_MAX_DURATION = 60;
-
 // Max output tokens for the per-ingredient analysis (Order P2 — this was a real bug).
 // The AI SDK's Anthropic provider defaults to 4096 output tokens. The Order-A prompt asks for
 // 2-3 sentences of what_it_is AND why_its_here for EVERY ingredient, so a long label blows past

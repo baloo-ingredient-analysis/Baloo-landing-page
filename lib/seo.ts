@@ -12,6 +12,14 @@ export function absoluteUrl(path: string): string {
   return `${siteUrl()}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+// Serialise JSON-LD for an inline <script>. JSON.stringify alone is NOT safe there: names, titles and
+// descriptions come from users, and a literal "</script>" in one of them would close the tag and run
+// whatever follows. Escaping "<" keeps the JSON identical once parsed. Always use this helper with
+// dangerouslySetInnerHTML.
+export function jsonLdHtml(node: Record<string, unknown>): string {
+  return JSON.stringify(node).replace(/</g, "\\u003c");
+}
+
 export function productJsonLd(input: {
   name: string;
   slug: string;

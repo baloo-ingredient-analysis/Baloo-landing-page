@@ -58,6 +58,7 @@ export async function importOffMapped(dbi: Db, off: OffProduct): Promise<ImportR
     product_summary: analysis.product_summary ?? null,
     nutrition: off.nutrition ?? undefined,
     countries: off.countries, // OFF sales markets → the ES/UK gate in search
+    source: "open_food_facts", // provenance; also what triggers the licence credit on the product page
   });
   if (!persisted) return { ok: false, reason: "analyse_failed" };
 

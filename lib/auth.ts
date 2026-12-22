@@ -1,6 +1,7 @@
 // Server-side auth helpers (Order G2) — the gate every Phase 3 write hangs off (G4 lists, G7
 // votes, G8 comments...). Reads stay public; writes call requireUser().
 
+import { cache } from "react";
 import { NextResponse } from "next/server";
 import type { User } from "@supabase/supabase-js";
 import { supabaseServer } from "./supabase/server";
@@ -8,12 +9,14 @@ import { db } from "./db";
 import { getProfileById } from "./db/queries/profiles";
 import type { Profile } from "./db/schema";
 
-export async function getSessionUser(): Promise<User | null> {
+// cache(): one page render asks "who is this?" from several places, and each getUser() is a network
+// call to Supabase Auth. Memoised per request in server components; a plain call in route handlers.
+export const getSessionUser = cache(async (): Promise<User | null> => {
   const sb = await supabaseServer();
   if (!sb) return null;
   const { data } = await sb.auth.getUser();
   return data.user ?? null;
-}
+});
 
 // Route-handler guard. Usage:
 //   const gate = await requireUser();

@@ -6,6 +6,7 @@ import { and, asc, desc, eq, inArray, max, notInArray, sql } from "drizzle-orm";
 import type { Db } from "../index";
 import {
   comments,
+  listColumns,
   listItems,
   listPendingItems,
   lists,
@@ -13,6 +14,7 @@ import {
   profiles,
   saves,
   votes,
+  productColumns,
   products,
   type List,
   type ListItem,
@@ -31,6 +33,7 @@ import type { Region } from "../../retailers";
 import { GEO_WEIGHTS } from "../../config";
 import { embedText, embeddingsEnabled, listEmbeddingText } from "../../embeddings";
 import { generateListMeta } from "../../listMeta";
+import { isUuid } from "../../validate";
 
 // Best-effort semantic embedding for a public list (L3). Optional-infra: a no-op without OPENAI_API_KEY,
 // and any failure is swallowed — embedding a list must NEVER break creating or editing it. Awaited so a
@@ -64,7 +67,7 @@ export async function createList(
       isPublic: values.isPublic ?? false,
       coverUrl: values.coverUrl ?? null,
     })
-    .returning();
+    .returning(listColumns);
   await embedListRow(dbi, row.id, row.title, row.description);
   return row;
 }
@@ -78,7 +81,7 @@ export async function updateList(
     .update(lists)
     .set({ ...patch, updatedAt: sql`now()` })
     .where(eq(lists.id, listId))
-    .returning();
+    .returning(listColumns);
   // Re-embed only when the words we embed actually changed.
   if (row && (patch.title !== undefined || patch.description !== undefined)) {
     await embedListRow(dbi, row.id, row.title, row.description);
@@ -170,21 +173,22 @@ export async function setListItemNote(
   await touch(dbi, listId);
 }
 
-// Full reorder: caller sends the product ids in the desired order; positions are rewritten
-// 1..n in one transaction so a dropped request can't leave a half-ordered list.
+// Full reorder: caller sends the product ids in the desired order; positions are rewritten 1..n in ONE
+// statement, so a dropped request can't leave a half-ordered list and a 250-item list costs one
+// round-trip instead of 250.
 export async function reorderListItems(
   dbi: Db,
   listId: string,
   orderedProductIds: string[],
 ): Promise<void> {
-  await dbi.transaction(async (tx) => {
-    for (let i = 0; i < orderedProductIds.length; i++) {
-      await tx
-        .update(listItems)
-        .set({ position: i + 1 })
-        .where(and(eq(listItems.listId, listId), eq(listItems.productId, orderedProductIds[i])));
-    }
-  });
+  const ids = [...new Set(orderedProductIds)];
+  if (ids.length === 0) return;
+  const idArray = sql`array[${sql.join(ids.map((id) => sql`${id}`), sql`, `)}]::uuid[]`;
+  await dbi.execute(sql`
+    update ${listItems} set position = o.ord
+    from unnest(${idArray}) with ordinality as o(product_id, ord)
+    where ${listItems.listId} = ${listId} and ${listItems.productId} = o.product_id
+  `);
   await touch(dbi, listId);
 }
 
@@ -264,11 +268,11 @@ export async function getRecentProductsForOwner(
 export type ListWithItems = List & { items: (ListItem & { product: Product })[] };
 
 export async function getListBySlug(dbi: Db, slug: string): Promise<ListWithItems | null> {
-  const [list] = await dbi.select().from(lists).where(eq(lists.slug, slug)).limit(1);
+  const [list] = await dbi.select(listColumns).from(lists).where(eq(lists.slug, slug)).limit(1);
   if (!list) return null;
 
   const rows = await dbi
-    .select({ item: listItems, product: products })
+    .select({ item: listItems, product: productColumns })
     .from(listItems)
     .innerJoin(products, eq(listItems.productId, products.id))
     .where(eq(listItems.listId, list.id))
@@ -278,12 +282,24 @@ export async function getListBySlug(dbi: Db, slug: string): Promise<ListWithItem
 }
 
 export async function getListsByOwner(dbi: Db, ownerId: string): Promise<List[]> {
-  return dbi.select().from(lists).where(eq(lists.ownerId, ownerId)).orderBy(desc(lists.updatedAt));
+  return dbi.select(listColumns).from(lists).where(eq(lists.ownerId, ownerId)).orderBy(desc(lists.updatedAt));
 }
 
 export async function getListById(dbi: Db, id: string): Promise<List | null> {
-  const [row] = await dbi.select().from(lists).where(eq(lists.id, id)).limit(1);
+  if (!isUuid(id)) return null;
+  const [row] = await dbi.select(listColumns).from(lists).where(eq(lists.id, id)).limit(1);
   return row ?? null;
+}
+
+// The list, only if this viewer may see it: public, or their own. Every read or write that takes a list
+// id from the client goes through this, so a private list behaves as if it didn't exist.
+export async function getListForViewer(
+  dbi: Db,
+  id: string,
+  viewerId: string | null,
+): Promise<List | null> {
+  const list = await getListById(dbi, id);
+  return list && (list.isPublic || (!!viewerId && list.ownerId === viewerId)) ? list : null;
 }
 
 // Two list signals since L8: likeCount is PUBLIC (shown on cards, ranks Popular/Explore); saveCount
@@ -300,7 +316,7 @@ const likeCountExpr = sql<number>`(select count(*)::int from ${votes} v where v.
 
 export async function getListsByOwnerWithCounts(dbi: Db, ownerId: string): Promise<ListWithCounts[]> {
   const rows = await dbi
-    .select({ list: lists, itemCount: itemCountExpr, saveCount: saveCountExpr, likeCount: likeCountExpr })
+    .select({ list: listColumns, itemCount: itemCountExpr, saveCount: saveCountExpr, likeCount: likeCountExpr })
     .from(lists)
     .leftJoin(listItems, eq(listItems.listId, lists.id))
     .leftJoin(saves, eq(saves.listId, lists.id))
@@ -317,7 +333,7 @@ export async function getPublicListsByOwnerWithCounts(
   ownerId: string,
 ): Promise<ListWithCounts[]> {
   const rows = await dbi
-    .select({ list: lists, itemCount: itemCountExpr, saveCount: saveCountExpr, likeCount: likeCountExpr })
+    .select({ list: listColumns, itemCount: itemCountExpr, saveCount: saveCountExpr, likeCount: likeCountExpr })
     .from(lists)
     .leftJoin(listItems, eq(listItems.listId, lists.id))
     .leftJoin(saves, eq(saves.listId, lists.id))
@@ -343,7 +359,7 @@ export async function getPopularListsThisWeek(
   )`;
   const rows = await dbi
     .select({
-      list: lists,
+      list: listColumns,
       itemCount: sql<number>`(select count(*)::int from ${listItems} li where li.list_id = ${lists.id})`,
       saveCount: sql<number>`(select count(*)::int from ${saves} s3 where s3.list_id = ${lists.id})`,
       likeCount: likeCountExpr,
@@ -382,7 +398,7 @@ export async function getPublicListSitemapEntries(
 export async function getPublicListsRecent(dbi: Db, limit = 12): Promise<ListWithCountsAndOwner[]> {
   const rows = await dbi
     .select({
-      list: lists,
+      list: listColumns,
       itemCount: itemCountExpr,
       saveCount: saveCountExpr,
       likeCount: likeCountExpr,
@@ -416,7 +432,7 @@ export async function getPublicListsFeaturingProduct(
 ): Promise<ListWithCountsAndOwner[]> {
   const rows = await dbi
     .select({
-      list: lists,
+      list: listColumns,
       itemCount: sql<number>`(select count(*)::int from ${listItems} li where li.list_id = ${lists.id})`,
       saveCount: sql<number>`(select count(*)::int from ${saves} s2 where s2.list_id = ${lists.id})`,
       likeCount: likeCountExpr,
@@ -471,7 +487,7 @@ export async function getExploreLists(
       : eq(lists.isPublic, true);
   const rows = await dbi
     .select({
-      list: lists,
+      list: listColumns,
       itemCount: sql<number>`(select count(*)::int from ${listItems} li where li.list_id = ${lists.id})`,
       saveCount: sql<number>`(select count(*)::int from ${saves} s2 where s2.list_id = ${lists.id})`,
       likeCount: likeCountExpr,

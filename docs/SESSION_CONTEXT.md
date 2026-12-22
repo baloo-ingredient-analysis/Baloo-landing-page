@@ -10,6 +10,9 @@
 > this context there too (see `notion://docs/memory`).
 
 ## Current state (22 Dec 2026) — read this first
+- **Project review done on `chore/project-review`** (security, bugs, speed, dependencies, ideas). Read
+  `docs/PROJECT_REVIEW_2026-12.md`. Migration `0020`, which closes a critical access hole, was
+  applied to the live database on 23 Dec 2026.
 - **Working copy moved out of OneDrive** to `C:\Users\pite2\proyectos\baloo-web` (OneDrive offloaded
   `node_modules` and crashed lint). Do not work from the old OneDrive copy.
 - **Catalog seeding + Mercadona is merged and deployed** (PR #47, squash `322c362`).
@@ -50,7 +53,7 @@ Sign-in · Settings · Moderation. Mobile app screens: still to design.
 ## Already built — don't rebuild (check here first)
 - **Language / i18n shell is DONE** (Jitain's "UI shell for languages" big win). `lib/i18n/` has it all:
   `config.ts` (locales `en`/`es`, `localizePath`/`stripLocale`, gated behind `NEXT_PUBLIC_I18N_ENABLED`),
-  `server.ts` (`getLocale`/`getServerDictionary` via the `x-locale` header), `context.tsx`
+  `server.ts` (`getLocale` via the `x-locale` header), `context.tsx`
   (`LocaleProvider`/`useT`/`useLocale`), a 221-line typed `dictionaries.ts` (`es` is `typeof en`, with
   **real Spanish**), `metadata.ts`, `useLocalizedRouter.ts`, plus `middleware.ts` (routes `/es` →
   `x-locale`, strips the prefix) and `components/LocaleToggle.tsx` / `components/i18n/LocalizedLink.tsx`.
@@ -85,8 +88,8 @@ empty and cold queries fell back to live OFF. Two parts, both keep the full-ingr
   tagged `source = 'mercadona'` → removable with `delete from products where source = 'mercadona'`.
   Batch skewed to oils/vinegars/salts (category-walk order); mayo/sauces/dairy need a higher `--limit`.
 - **New provenance field:** `source?` threaded through `IngestInput`/`ingestAnalysis`; `ProductSource`
-  gained `'mercadona'` (text column, no migration). NOTE: the OFF import path still tags `user_scan`
-  (never set `open_food_facts`) — a one-line follow-up now that the param exists.
+  gained `'mercadona'` (text column, no migration). OFF imports are tagged
+  `open_food_facts` since 22 Dec; older OFF rows still say `user_scan`.
 - **Other ES chains surveyed (own API + own data?):** Mercadona is the only major chain exposing **EAN +
   complete ingredients openly**. **Alcampo** (Ocado, `/api/webproductpagews`) returns ingredients AND a
   full nutrition panel but NO EAN (internal id → dedup problem). **Carrefour** has ingredients+nutrition+EAN

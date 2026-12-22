@@ -34,8 +34,8 @@ function sentryOrigin() {
 
 const csp = [
   "default-src 'self'",
-  // Next injects inline hydration scripts (no nonce here); 'unsafe-eval' covers dev HMR.
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  // Next injects inline hydration scripts (no nonce here). 'unsafe-eval' is for dev HMR only.
+  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'", // Tailwind + framework-injected styles
   "img-src 'self' data: blob:",
   "font-src 'self'", // fonts are self-hosted via next/font

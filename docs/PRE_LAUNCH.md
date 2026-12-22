@@ -27,6 +27,10 @@ remote should point at the new URL.
   `baloo-ingredient-analysis/Baloo-landing-page`. Re-link if auto-deploys stopped. *(The one transfer
   side-effect that can silently break prod.)*
 
+## 0b · Migration 0020 — done
+- [x] Applied to the live database and verified on 23 Dec 2026. It stops signed-in users from making themselves admins
+  (see `docs/PROJECT_REVIEW_2026-12.md`).
+
 ## 1 · Vercel env + firewall — M
 - [x] **Upstash Redis REST vars** — `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` set on Vercel;
   rate limiting verified live on 22 Dec 2026. The code does *not* read `REDIS_URL`. Upstash deletes free

@@ -2,7 +2,7 @@
 // an admin actions them from /admin. Nothing here hides content on its own — reporting is a
 // signal, moderation is the decision (see /api/moderation).
 
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "../index";
 import {
   comments,
@@ -117,10 +117,6 @@ export async function getOpenReports(dbi: Db, limit = 50): Promise<QueueReport[]
   });
 }
 
-export async function setReportStatus(dbi: Db, id: string, status: ReportStatus): Promise<void> {
-  await dbi.update(reports).set({ status }).where(eq(reports.id, id));
-}
-
 // Bulk-close every open report on a target once it's been actioned/reviewed.
 export async function resolveReportsForTarget(
   dbi: Db,
@@ -140,11 +136,33 @@ export async function resolveReportsForTarget(
     );
 }
 
-// A tiny convenience for the queue's badge counts (not critical, kept for the admin nav later).
-export async function getOpenReportCount(dbi: Db): Promise<number> {
+// Did a moderator take this list down? An 'actioned' report is the record of that decision, and while
+// it stands the owner can't simply flip the list back to public.
+export async function isListTakenDown(dbi: Db, listId: string): Promise<boolean> {
   const [row] = await dbi
-    .select({ n: sql<number>`count(*)::int` })
+    .select({ id: reports.id })
     .from(reports)
-    .where(eq(reports.status, "open"));
-  return row?.n ?? 0;
+    .where(
+      and(
+        eq(reports.targetType, "list"),
+        eq(reports.targetId, listId),
+        eq(reports.status, "actioned"),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
+// A moderator reversing that decision: the owner may publish the list again.
+export async function liftListTakedown(dbi: Db, listId: string): Promise<void> {
+  await dbi
+    .update(reports)
+    .set({ status: "reviewed" })
+    .where(
+      and(
+        eq(reports.targetType, "list"),
+        eq(reports.targetId, listId),
+        eq(reports.status, "actioned"),
+      ),
+    );
 }

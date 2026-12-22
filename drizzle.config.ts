@@ -11,11 +11,17 @@ config({ path: ".env.development.local" });
 
 // Migrations prefer the DIRECT (non-pooled) connection — DDL through the transaction pooler
 // can misbehave. Falls back to the pooled URLs for manual setups.
-const url =
+const rawUrl =
   process.env.DATABASE_URL ??
   process.env.POSTGRES_URL_NON_POOLING ??
   process.env.POSTGRES_URL ??
   "";
+
+// Supabase refuses unencrypted connections, and drizzle-kit hides that error (it just exits with 1).
+const url =
+  /supabase\.(co|com)[:/]/i.test(rawUrl) && !/[?&]sslmode=/.test(rawUrl)
+    ? `${rawUrl}${rawUrl.includes("?") ? "&" : "?"}sslmode=require`
+    : rawUrl;
 
 export default defineConfig({
   schema: "./lib/db/schema.ts",

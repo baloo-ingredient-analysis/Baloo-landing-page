@@ -66,7 +66,9 @@ function supa(): { base: string; key: string } | null {
 async function getCachedCutout(cacheKey: string): Promise<ArrayBuffer | null> {
   const s = supa();
   if (!s) return null;
-  const res = await fetch(`${s.base}/storage/v1/object/public/${CUTOUT_BUCKET}/cutout/${cacheKey}.png`).catch(() => null);
+  const res = await fetch(`${s.base}/storage/v1/object/public/${CUTOUT_BUCKET}/cutout/${cacheKey}.png`, {
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
   if (!res || !res.ok) return null;
   return res.arrayBuffer();
 }
@@ -78,6 +80,7 @@ async function putCutout(cacheKey: string, bytes: ArrayBuffer): Promise<void> {
     method: "POST",
     headers: { Authorization: `Bearer ${s.key}`, apikey: s.key, "Content-Type": "image/png", "x-upsert": "true" },
     body: new Blob([bytes], { type: "image/png" }),
+    signal: AbortSignal.timeout(30_000),
   }).catch((err) => console.error("cutout cache write failed (ignored):", err));
 }
 

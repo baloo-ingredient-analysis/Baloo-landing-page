@@ -37,9 +37,11 @@ export function heroGenerationConfigured(): boolean {
   );
 }
 
+const IMAGE_FETCH_TIMEOUT_MS = 10_000; // fetch has no default timeout; a stalled host would eat the route
+
 async function download(url: string): Promise<Rendered | null> {
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS) });
     if (!res.ok) return null;
     return { bytes: await res.arrayBuffer(), contentType: res.headers.get("content-type") || "image/jpeg" };
   } catch {
@@ -74,6 +76,7 @@ async function renderWithHiggsfield(input: HeroInput): Promise<Rendered | null> 
     const submitRes = await fetch(`${HF_BASE}/marketing-studio/image`, {
       method: "POST",
       headers: { ...auth, "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+      signal: AbortSignal.timeout(30_000),
       body: JSON.stringify({
         prompt: buildHeroPrompt(input),
         image_urls: refs, // editing mode: the packshots steer the real packaging
@@ -93,7 +96,7 @@ async function renderWithHiggsfield(input: HeroInput): Promise<Rendered | null> 
     const deadline = Date.now() + HF_TIMEOUT_MS;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, HF_POLL_MS));
-      const stRes = await fetch(statusUrl, { headers: auth });
+      const stRes = await fetch(statusUrl, { headers: auth, signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS) });
       if (!stRes.ok) continue;
       const st = await stRes.json();
       const status: string | undefined = st?.status;
@@ -127,7 +130,7 @@ function openaiSize(ratio: HeroRatio): string {
 
 async function fetchImageBlob(url: string): Promise<Blob | null> {
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS) });
     if (!res.ok) return null;
     const buf = await res.arrayBuffer();
     return new Blob([buf], { type: res.headers.get("content-type") || "image/jpeg" });
@@ -159,6 +162,7 @@ async function renderWithOpenAI(input: HeroInput): Promise<Rendered | null> {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}` },
       body: form,
+      signal: AbortSignal.timeout(120_000), // image edits are slow; this only catches a dead connection
     });
     if (!res.ok) {
       console.error("hero render (OpenAI) failed:", res.status, await res.text().catch(() => ""));
@@ -276,6 +280,7 @@ async function uploadToSupabase(objectKey: string, bytes: ArrayBuffer, contentTy
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": contentType, "x-upsert": "true" },
       body: new Blob([bytes], { type: contentType }),
+      signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) {
       console.error("hero upload (Supabase) failed:", res.status, await res.text().catch(() => ""));
