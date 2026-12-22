@@ -65,8 +65,37 @@ general, brand-agnostic filters** (no per-brand logic) — tuned against the int
 - A semantic result-clustering experiment was tried and removed: OFF names carry too little signal, so it
   merged distinct products (pizza flavours) without reliably folding true twins.
 
+## Bulk seeding from the OFF data dump (built 21 Dec 2026)
+The name-by-name seed (`scripts/seed-off.ts`) only resolves ~42% of names and hits the OFF API once per
+product. OFF asks heavy users to take the nightly **data dump** instead
+(`https://static.openfoodfacts.org/data/openfoodfacts-products.jsonl.gz`, ODbL). Two free, offline steps
+that reuse the existing gated import — NOT a new import path, NOT a schema change:
+
+1. **Extract** — `scripts/off-dump-extract.ts` (`npm run db:off-dump-extract --dump=<file.jsonl.gz>`,
+   or `--stream` to read straight from OFF). Streams the gzipped JSONL line by line (flat memory), keeps
+   only rows that would pass the live search gate — **sold in a beta market (ES/UK) + a COMPLETE
+   ingredient list + a real EAN (≥8 digits) + a usable name** — maps each with the shared `mapOffProduct`,
+   and writes one mapped `OffProduct` per line to `data/off-candidates.jsonl` (git-ignored). No DB, no
+   Claude, no API, so it's free and repeatable. `--max N` caps output.
+2. **Seed** — `scripts/seed-off-dump.ts` (`npm run db:seed-off-dump --run --limit=N`). Reads the
+   candidates and runs `importOffMapped` (analyse once with Claude → `ingestAnalysis`, `canonical_key =
+   barcode`). Dry-run by default; `--limit` batches; already-known barcodes are reused (never pay twice),
+   so it's re-run-safe. Only spend is the Claude analysis (~$0.04 per NEW product, ~$40 per 1,000).
+
+Flag form: pass flags WITHOUT a leading `-- ` and values with `=` (`npm run db:seed-off-dump --run --limit=50`).
+npm does not reliably forward `-- --flag` args on every shell (PowerShell drops them, silently leaving a
+dry run); the scripts read npm's `npm_config_*` env vars instead. Direct `npx tsx scripts/<script>.ts
+--run --limit 50` also works.
+
+Gate parity: the dump extract and the live search gate share `isUsableOffName` (drops "undefined" and
+discontinued/"DESCATALOGADO" names). **Deliberate divergence:** live search KEEPS untagged products
+(unknown market → don't hide), but at dump scale the extract REQUIRES an explicit ES/UK `countries_tags`
+— we have the whole DB to choose from, so taking only known-beta rows keeps the candidate set tractable.
+Dump rows have NO computed `image_front_url` (that's live-API only) — images live in a nested `images`
+object, so the extract rebuilds the 400px front packshot URL from `front_<lang>.<rev>` (feeds share-card
+heroes); `getOffImageByBarcode` still backfills anything it can't resolve.
+
 ## Notes
 - **Licensing:** OFF is ODbL (share-alike). Fine for the consumer web with attribution; **legal sign-off
   before any of it feeds a paid/B2B product** (Jitain — same gate as the old P6 note).
-- **Bulk scale later:** for large seeding, use OFF's downloadable data dumps, not the API.
 - Everything stays optional-infra: no OFF reachability → search just serves the existing catalog.

@@ -18,8 +18,8 @@ one thing we can't synthesise, and it's the field most chains hide.
 | Chain | Access | EAN | Ingredients | Nutrition | Photos | Verdict |
 |---|---|---|---|---|---|---|
 | **Mercadona** | Open JSON API, no auth | ✅ | ✅ label order | ⚠️ rarely | ✅ 3600px | **Best fit — built.** Only chain giving EAN + ingredients openly. |
-| **Alcampo** | Ocado API `/api/webproductpagews/` (reachable) | ❌ internal id | ✅ | ✅ **full panel** | ✅ 1280px | Rich, but no EAN → dedup problem. |
-| **Bonpreu/Esclat** | Same Ocado API as Alcampo | ❌ internal id | ✅ | ✅ full panel | ✅ | Same as Alcampo (shared platform). |
+| **Alcampo** | Ocado API `/api/webproductpagews/` (browser only; **403 headless, WAF**) | ❌ internal id | ✅ | ✅ **full panel** | ✅ 1280px | Rich, but no EAN AND not script-accessible. |
+| **Bonpreu/Esclat** | Same Ocado API as Alcampo | ❌ internal id | ✅ | ✅ full panel | ✅ | Same as Alcampo (shared platform + same WAF). |
 | **Carrefour** | Akamai bot-protected; data API 403s to automation | ✅ (on page) | ✅ | ✅ | ✅ | Scrape-only, actively blocked. Not a clean path. |
 | **Eroski** | Server-rendered HTML (no JSON API) | ❌ internal id | ✅ (in HTML) | ✅ | ✅ | Scrape-only, no EAN. |
 | **DIA** | SPA, internal PLU ids | ❌ | ⚠️ weak | ⚠️ | ✅ | No EAN, thin ingredients. |
@@ -34,11 +34,16 @@ cross-checked against third-party scraper docs + OFF.
 1. **Mercadona (open, free, EAN).** Already built (`lib/mercadona.ts`). The only chain where a product
    lands with EAN + complete ingredients + a high-res photo from one unauthenticated call. Nutrition is
    the gap (pair with OFF by barcode).
-2. **Ocado platform (Alcampo + Bonpreu), free, no EAN.** `GET /api/webproductpagews/v5/products/bop?retailerProductId=<id>`
-   returns ingredients (in `bopData.fields`) **and a full numeric nutrition panel** — the thing Mercadona
-   lacks — plus photos to 1280px. Blocker: products are keyed by an internal id, no EAN, so they can't
-   dedup onto OFF/Mercadona by barcode. Usable only if we (a) accept the non-barcode `canonical_key`
-   fallback (normalised brand+name, with duplicate risk), or (b) recover the EAN another way.
+2. **Ocado platform (Alcampo + Bonpreu), free, no EAN — NOT headless-accessible.** `GET /api/webproductpagews/v5/products/bop?retailerProductId=<id>`
+   returns ingredients + a full numeric nutrition panel in `bopData.fields` (each `{title, content}`;
+   `nutritionalData.content` is an HTML table `Valores medios por: 100gr` + Spanish labels, `ingredients.content`
+   an HTML `<p>`), plus photos to 1280px. **Two blockers, confirmed 22 Dec 2026:** (a) products are keyed by an
+   internal id, no EAN, so they can't dedup onto OFF/Mercadona by barcode; (b) the whole domain is WAF-protected —
+   the API serves a real browser session but a server-side request gets **403** with an HTML error page, so a
+   headless seed/enrich script cannot read it (and we do not build WAF bypasses). Also: both are own-brand chains
+   that do NOT carry Hacendado, so Ocado could never fill the Hacendado nutrition gap it was meant for — only
+   national-brand rows, which OFF already covers by barcode. **Net: dropped as a catalog source.** The nutrition
+   gap is filled instead by the OFF-by-barcode backfill (`scripts/enrich-off-nutrition.ts`, see OFF_CATALOG.md).
 
 Everything else (Carrefour, Eroski, DIA, ECI, Consum) is bot-blocked, login-gated, or hides the EAN, so
 none is worth a dedicated clean client.
@@ -69,8 +74,9 @@ Baloo uses data.
 ## Recommendation
 
 - **Keep Mercadona as the free own-brand anchor** (EAN + ingredients + best photos). Done.
-- **Add Alcampo/Bonpreu (Ocado) only after deciding the EAN question** — they are the cheapest way to add
-  the nutrition panel Mercadona lacks, but they must not create duplicate catalog rows.
+- **Alcampo/Bonpreu (Ocado): dropped** — no EAN AND WAF-blocked to headless (403), and own-brand chains don't
+  carry Hacendado. Nutrition is filled instead by the OFF-by-barcode backfill (`npm run db:enrich-off-nutrition`),
+  which writes OFF's panel onto any barcoded catalog row that lacks one (clean, allowed, no WAF, no Claude spend).
 - **Don't build Carrefour / Eroski / DIA / ECI / Consum individually** — blocked, gated, or EAN-less.
 - **finditapp.es: SKIP** (`FINDITAPP_EVALUATION.md`). Its licence forbids our permanent catalog (72h-cache
   cap + no redistribution) and its EAN/ingredient fields are empty for exactly the own-brand products we
