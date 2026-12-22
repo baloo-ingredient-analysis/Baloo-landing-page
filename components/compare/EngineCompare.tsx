@@ -78,7 +78,7 @@ function IngredientList({ rows }: { rows: Row[] }) {
             {r.role && <span className="text-[11px] text-muted">· {r.role}</span>}
           </div>
           {r.whatItIs && <p className="mt-1 text-xs leading-relaxed text-ink/70"><b className="text-ink/80">What it is. </b>{r.whatItIs}</p>}
-          {r.whyItsHere && <p className="mt-1 text-xs leading-relaxed text-ink/70"><b className="text-ink/80">Why it's here. </b>{r.whyItsHere}</p>}
+          {r.whyItsHere && <p className="mt-1 text-xs leading-relaxed text-ink/70"><b className="text-ink/80">Why it&apos;s here. </b>{r.whyItsHere}</p>}
         </li>
       ))}
     </ul>
@@ -266,7 +266,7 @@ export function EngineCompare() {
             <Column title="Recognition engine" tone="ink">
               {data.engine.ok ? (
                 <>
-                  <p className="mt-1 text-xs text-muted">Igor's engine, adapted to our shapes. <code className="rounded bg-canvas px-1">raw:</code> shows the 3-value tag before our fold.</p>
+                  <p className="mt-1 text-xs text-muted">Igor&apos;s engine, adapted to our shapes. <code className="rounded bg-canvas px-1">raw:</code> shows the 3-value tag before our fold.</p>
                   <Block label="Summary"><p className="mt-1 text-sm text-ink/80">{data.engine.summary || "—"}</p></Block>
                   <Block label={`Ingredients (${engineRows.length})`}><IngredientList rows={engineRows} /></Block>
                   <Block label="Nutrition"><NutritionTable n={data.engine.nutrition} /></Block>
