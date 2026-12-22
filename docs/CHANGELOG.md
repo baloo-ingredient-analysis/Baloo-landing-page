@@ -7,6 +7,25 @@
 
 ## Beta hardening track (shipped to `main`, newest first)
 
+### 22 Dec 2026 — project review (`chore/project-review`)
+Full findings, measurements and next ideas: [`PROJECT_REVIEW_2026-12.md`](PROJECT_REVIEW_2026-12.md).
+- **Database access closed (migration `0020`).** Any signed-in user could set `is_admin` on their own profile
+  through Supabase's REST API. The public roles now have no privileges on our tables. Also ten
+  indexes. Applied to the live database on 23 Dec 2026, and `npm run db:migrate` works again (SSL, unrecorded `0018`/`0019`).
+- **Analysis streams card by card again.** First content after 0.8 s instead of 42.5 s (one product measured). The API
+  was holding the whole ingredient list back; `/api/analyze` now sends the fine-grained streaming header.
+- **Signed extraction.** `/api/extract` signs what it read and `/api/analyze` rejects anything else, so nobody can
+  write invented labels to the catalog.
+- **Other security fixes:** JSON-LD escaping, safe redirect after sign-in, private-list comments, takedowns that
+  stick, nutrition-context cache key, more rate limits, no emails in logs, no `unsafe-eval` in production.
+- **Fixes:** replies survive the deletion of the parent's author, the list editor reports failed saves, malformed
+  ids no longer cause a 500, a failed re-analysis keeps the good one, `%` and `_` are literal in search.
+- **Speed:** one shared `/api/me` read, Supabase and Sentry loaded on demand, parallel search queries, no
+  embeddings in result rows, functions in London (`vercel.json`).
+- **Open Food Facts credit** on product pages, and OFF imports tagged `open_food_facts`.
+- **Database tests** run our real migrations on an in-memory Postgres (`lib/db/testDb.ts`).
+- Security updates within current majors; unused components and queries removed.
+
 ### 22 Dec 2026 — live search repair
 - **OFF search fields.** OFF renamed `brands_tags`/`countries_tags` to `brands`/`countries` on its search
   service, so our brand search and ES/UK filter failed silently with HTTP 400. Both work again, the brand

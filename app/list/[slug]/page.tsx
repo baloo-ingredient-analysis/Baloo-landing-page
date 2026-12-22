@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import { LocalizedLink } from "@/components/i18n/LocalizedLink";
 import { notFound } from "next/navigation";
@@ -17,7 +18,7 @@ import { LikePill } from "@/components/engagement/LikePill";
 import { ReportControl } from "@/components/ReportControl";
 import { isSaved } from "@/lib/db/queries/saves";
 import { getVoteCount, hasVoted } from "@/lib/db/queries/votes";
-import { breadcrumbJsonLd, itemListJsonLd } from "@/lib/seo";
+import { breadcrumbJsonLd, itemListJsonLd, jsonLdHtml } from "@/lib/seo";
 import { localeAlternates } from "@/lib/i18n/metadata";
 
 // Public list page (Order G4) — the shareable growth surface. SSR from Postgres. A private list
@@ -25,7 +26,8 @@ import { localeAlternates } from "@/lib/i18n/metadata";
 
 type Params = { params: Promise<{ slug: string }> };
 
-async function load(slug: string) {
+// cache(): generateMetadata and the page share ONE read per request instead of each running it.
+const load = cache(async (slug: string) => {
   const dbi = db();
   if (!dbi) return null;
   const list = await getListBySlug(dbi, slug);
@@ -34,7 +36,7 @@ async function load(slug: string) {
   // and the render below already falls back to "by a Baloo user".
   const owner = list.ownerId ? await getProfileById(dbi, list.ownerId) : null;
   return { list, owner };
-}
+});
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
@@ -70,14 +72,13 @@ export default async function ListPage({ params }: Params) {
 
   // Engagement state (Order G7; L8 adds the public Like alongside the private Save), SSR-hydrated.
   const dbi = db()!;
-  const [viewerSaved, viewerLiked, likeCount] = await Promise.all([
+  const [viewerSaved, viewerLiked, likeCount, thread] = await Promise.all([
     viewer ? isSaved(dbi, viewer.id, list.id) : Promise.resolve(false),
     viewer ? hasVoted(dbi, viewer.id, "list", list.id) : Promise.resolve(false),
     getVoteCount(dbi, "list", list.id),
+    // List discussion (L-community): comments on the list itself, SSR-hydrated like the product page.
+    getThread(dbi, { listId: list.id }, { sort: "top", viewerId: viewer?.id ?? null }),
   ]);
-
-  // List discussion (L-community): comments on the list itself, SSR-hydrated like the product page.
-  const thread = await getThread(dbi, { listId: list.id }, { sort: "top", viewerId: viewer?.id ?? null });
 
   // Structured data (AEO/SEO): the list's products as an ItemList so bots + answer engines see what's
   // inside, plus a Baloo → Discover → list breadcrumb. Public lists only — never emit for a private one.
@@ -101,10 +102,10 @@ export default async function ListPage({ params }: Params) {
   return (
     <div className="relative flex min-h-screen flex-col">
       {jsonLd && (
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdHtml(jsonLd) }} />
       )}
       {breadcrumb && (
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb) }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdHtml(breadcrumb) }} />
       )}
       {/* The owner's Edit control lives with the list header (next to Share), not in the top bar. */}
       <SiteHeader />

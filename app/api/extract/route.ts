@@ -12,6 +12,7 @@ import { getProductBySlugOrKey, getProductForPage } from "@/lib/db/queries/produ
 import { upsertOffer } from "@/lib/db/queries/offers";
 import { geolocation } from "@vercel/functions";
 import { checkLimit, clientIp, tooMany } from "@/lib/ratelimit";
+import { signExtraction } from "@/lib/extractionToken";
 
 export const maxDuration = 60;
 
@@ -88,7 +89,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ cached: true, source: "catalog", key, ...hit.result });
     }
 
-    return NextResponse.json({ cached: false, key, url, ...object });
+    // Signed so /api/analyze can tell this label really came from here (lib/extractionToken).
+    const payload = { ...object, key, url };
+    return NextResponse.json({ cached: false, ...payload, token: signExtraction(payload) });
   } catch (err) {
     console.error("extract route error:", err);
     return NextResponse.json({ error: "extract_failed" }, { status: 500 });

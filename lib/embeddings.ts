@@ -12,7 +12,9 @@ import { embed, embedMany } from "ai";
 import { openai } from "@ai-sdk/openai";
 
 export const EMBEDDING_MODEL = "text-embedding-3-small";
-export const EMBEDDING_DIMS = 1536;
+
+// A slow provider must not hold a search or a list save hostage: past this we carry on without it.
+const EMBED_TIMEOUT_MS = 4_000;
 
 export function embeddingsEnabled(): boolean {
   return !!process.env.OPENAI_API_KEY;
@@ -22,7 +24,12 @@ export function embeddingsEnabled(): boolean {
 export async function embedText(text: string): Promise<number[] | null> {
   if (!embeddingsEnabled() || !text.trim()) return null;
   try {
-    const { embedding } = await embed({ model: openai.embedding(EMBEDDING_MODEL), value: text });
+    const { embedding } = await embed({
+      model: openai.embedding(EMBEDDING_MODEL),
+      value: text,
+      maxRetries: 0,
+      abortSignal: AbortSignal.timeout(EMBED_TIMEOUT_MS),
+    });
     return embedding;
   } catch (err) {
     console.error("embedText error (ignored):", err);

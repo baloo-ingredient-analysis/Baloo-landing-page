@@ -3,8 +3,9 @@ import { db } from "@/lib/db";
 import { searchAll } from "@/lib/db/queries/search";
 import { searchOffCandidatesResult } from "@/lib/openfoodfacts";
 import { productDedupKey, normalizeName } from "@/lib/canonical";
-import { embedText, embeddingsEnabled } from "@/lib/embeddings";
+import { embedText } from "@/lib/embeddings";
 import { checkLimit, clientIp, tooMany } from "@/lib/ratelimit";
+import { MAX_TEXT } from "@/lib/validate";
 
 export const runtime = "nodejs";
 
@@ -15,27 +16,24 @@ export const runtime = "nodejs";
 //  - off: live Open Food Facts candidates NOT yet in our catalog — so search covers the whole OFF
 //    database, not just what's been analysed. Picking one analyses it on demand (/api/off/lookup).
 export async function GET(req: Request) {
-  const q = new URL(req.url).searchParams.get("q") ?? "";
+  const q = (new URL(req.url).searchParams.get("q") ?? "").slice(0, MAX_TEXT.searchQuery);
   const dbi = db();
   if (!dbi || q.trim().length < 2)
     return NextResponse.json({ products: [], lists: [], off: [], offError: false });
 
-  // Embed the query for semantic search — only when enabled, and only then does it cost / rate-limit.
-  let queryEmbedding: number[] | null = null;
-  if (embeddingsEnabled()) {
-    const rl = await checkLimit("search", clientIp(req));
-    if (!rl.ok) return tooMany(rl.reset);
-    queryEmbedding = await embedText(q);
-  }
+  // Always limited: even keyword-only, each search queries Postgres and calls Open Food Facts.
+  const rl = await checkLimit("search", clientIp(req));
+  if (!rl.ok) return tooMany(rl.reset);
 
   // Viewer country: Vercel geo in prod (country-level, no PII); OFF_DEFAULT_COUNTRY as a fallback for
   // local dev / a beta default market. Scopes OFF search to that market + the GR4 geo tiebreak.
   const country = req.headers.get("x-vercel-ip-country") || process.env.OFF_DEFAULT_COUNTRY || null;
 
-  // Catalog + OFF in parallel — OFF is a fast public service and optional-infra (returns [] on failure).
+  // Catalog + OFF in parallel, with the query embedding (null when disabled) as the catalog's first
+  // step, so it never delays the OFF call. OFF is optional-infra (returns [] on failure).
   // OFF candidates prefer the viewer's local market (same product, different ingredients per country).
   const [{ products, lists }, offResult] = await Promise.all([
-    searchAll(dbi, q, 10, queryEmbedding, country),
+    embedText(q).then((queryEmbedding) => searchAll(dbi, q, 10, queryEmbedding, country)),
     searchOffCandidatesResult(q, 12, country),
   ]);
   const offRaw = offResult.candidates;

@@ -2,7 +2,7 @@
 // AGREEMENT, not a rating — single direction, no downvote, and totals are community signal for
 // ranking ("they aren't a verdict"). Comment votes join in G8.
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../index";
 import { votes, type VoteTargetType } from "../schema";
 
@@ -64,40 +64,4 @@ export async function hasVoted(
     )
     .limit(1);
   return !!row;
-}
-
-// Bulk counts for ranked surfaces (targetIds of one type).
-export async function getVoteCounts(
-  dbi: Db,
-  targetType: VoteTargetType,
-  targetIds: string[],
-): Promise<Map<string, number>> {
-  if (targetIds.length === 0) return new Map();
-  const rows = await dbi
-    .select({ targetId: votes.targetId, n: sql<number>`count(*)::int` })
-    .from(votes)
-    .where(and(eq(votes.targetType, targetType), inArray(votes.targetId, targetIds)))
-    .groupBy(votes.targetId);
-  return new Map(rows.map((r) => [r.targetId, r.n]));
-}
-
-// Bulk "which of these did the viewer upvote" — SSR hydration for many targets at once (G8).
-export async function getVotedTargetIds(
-  dbi: Db,
-  userId: string,
-  targetType: VoteTargetType,
-  targetIds: string[],
-): Promise<Set<string>> {
-  if (targetIds.length === 0) return new Set();
-  const rows = await dbi
-    .select({ targetId: votes.targetId })
-    .from(votes)
-    .where(
-      and(
-        eq(votes.userId, userId),
-        eq(votes.targetType, targetType),
-        inArray(votes.targetId, targetIds),
-      ),
-    );
-  return new Set(rows.map((r) => r.targetId));
 }

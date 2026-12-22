@@ -38,7 +38,7 @@ export function AccountMenu() {
 
   async function signOut() {
     setOpen(false);
-    await supabaseBrowser()?.auth.signOut();
+    await (await supabaseBrowser())?.auth.signOut();
     refresh();
   }
 

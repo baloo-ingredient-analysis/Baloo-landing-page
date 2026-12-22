@@ -30,7 +30,8 @@ root files; blank skeletons to reset or seed new ones are in `docs/templates/`.
 `URL → Firecrawl (markdown) → Claude extract → Claude analyse → stream cards`
 - /api/extract  — validate URL, check cache, Firecrawl scrape, Claude `generateObject` extract.
                   Returns a full cached result OR the header + ordered ingredient list.
-- /api/analyze  — Claude `streamObject` per-ingredient analysis; streams to the client; writes the
+- /api/analyze  — accepts only label data signed by /api/extract (`lib/extractionToken.ts`). Claude
+                  `streamObject` per-ingredient analysis; streams to the client; writes the
                   finished result to cache on completion.
 - /api/subscribe — email → Loops (graceful if not configured).
 - app/page.tsx  — client orchestrator: extract first ("Reading ingredients…"), then stream analyse
@@ -60,6 +61,8 @@ root files; blank skeletons to reset or seed new ones are in `docs/templates/`.
 - `ANALYSIS_MAX_TOKENS = 16000` (lib/config.ts) on BOTH analysis paths — the Anthropic default of
   4096 truncates long ingredient lists, the object never validates, and the `after()` persist is
   silently lost. Do not remove it.
+- `/api/analyze` sends the `fine-grained-tool-streaming` beta header. Without it Claude's API returns the whole
+  ingredient list at once and nothing streams. Keep it, and re-measure if the model or the AI SDK changes.
 - Every failure shows ONE friendly message, never a raw error:
   "We couldn't read that page. Some store pages block automated reading, or don't list ingredients —
   try a different product, or a link from another store." (Honest per Luna's testing: some supported
@@ -81,7 +84,7 @@ root files; blank skeletons to reset or seed new ones are in `docs/templates/`.
 
 ## Data layer (Phase 3 — community platform, Orders G1–G9 + P1–P2)
 - Postgres via Supabase + Drizzle: schema in `lib/db/schema.ts` (source of truth; migrations
-  generated into `drizzle/`, `0000`–`0007`), lazy client in `lib/db/index.ts` — **null when
+  generated into `drizzle/`, `0000`–`0020`), lazy client in `lib/db/index.ts` — **null when
   DATABASE_URL is absent**, the app must keep running without it (same optional-infra rule as Redis).
 - Two invariants: products dedupe on `canonical_key` (barcode, else normalised brand+name+size —
   everyone converges on ONE row per real product), and ingredient `what_it_is` is cached
@@ -91,8 +94,10 @@ root files; blank skeletons to reset or seed new ones are in `docs/templates/`.
 - Product/Offer split (P1): one product, many `offers` (retailer listings) → dedupe + "also available
   at". The analysis engine (P2, `lib/analysis/`) makes analysis a resumable background job; the
   identity short-circuit skips re-analysing a product we already know.
-- RLS is defence-in-depth for client access paths (`drizzle/0001_rls.sql`); server-side Drizzle
-  bypasses it — API routes enforce auth in code (G2 `requireUser`).
+- The browser has NO table access: `0020` revoked every privilege from Supabase's public roles, so the
+  Supabase client is for auth only. RLS (`drizzle/0001_rls.sql`) is a second barrier. Server-side Drizzle
+  bypasses both — API routes enforce auth in code (G2 `requireUser`). Never `GRANT ALL` to `anon`/`authenticated`.
+- Select `productColumns` / `listColumns`, not the bare table: the bare table drags the embedding along.
 - Canonical plan: `Baloo_Phase3_Build_Orders.md` (spec) + `Baloo_Phase3_ProductOffer_Reconciliation.md`
   (current plan). Historical docs (full guide, old design handoffs, benchmark) live in `docs/archive/`.
 

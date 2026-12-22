@@ -16,7 +16,15 @@ const ERRORS: Record<string, string> = {
 };
 
 export default function Welcome() {
-  const { loading, available, user, profile, refresh } = useAuth();
+  const auth = useAuth();
+  const { available, user, profile, refresh } = auth;
+  // People land here straight after signing in: wait for a read made NOW, so the state from before the
+  // sign-in never flashes "Sign in first".
+  const [checked, setChecked] = useState(false);
+  useEffect(() => {
+    void refresh().then(() => setChecked(true));
+  }, [refresh]);
+  const loading = auth.loading || !checked;
   const router = useLocalizedRouter();
   const [handle, setHandle] = useState("");
   const [displayName, setDisplayName] = useState("");

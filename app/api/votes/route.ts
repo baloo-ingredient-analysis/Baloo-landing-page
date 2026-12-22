@@ -3,6 +3,8 @@ import { requireVerifiedUser } from "@/lib/auth";
 import { checkLimit, tooMany } from "@/lib/ratelimit";
 import { db } from "@/lib/db";
 import { toggleVote, type VotableType } from "@/lib/db/queries/votes";
+import { canSeeComment } from "@/lib/db/queries/comments";
+import { getListForViewer } from "@/lib/db/queries/lists";
 
 // Votes power two signals (Order L8 re-widens the L6 chokepoint): a LIST vote is a public Like
 // (feeds "Popular"/Explore ranking), a COMMENT vote is agreement (drives the thread's "Top" sort).
@@ -28,6 +30,12 @@ export async function POST(req: Request) {
   if (!VOTABLE.includes(targetType) || !body.targetId) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
+
+  const visible =
+    targetType === "list"
+      ? !!(await getListForViewer(dbi, body.targetId, gate.user.id))
+      : await canSeeComment(dbi, body.targetId, gate.user.id);
+  if (!visible) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
   const result = await toggleVote(dbi, gate.user.id, targetType, body.targetId);
   return NextResponse.json(result);

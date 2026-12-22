@@ -3,8 +3,9 @@ import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hideComment, unhideComment } from "@/lib/db/queries/comments";
 import { updateList } from "@/lib/db/queries/lists";
-import { resolveReportsForTarget } from "@/lib/db/queries/reports";
+import { liftListTakedown, resolveReportsForTarget } from "@/lib/db/queries/reports";
 import type { ReportTargetType } from "@/lib/db/schema";
+import { isUuid } from "@/lib/validate";
 
 type Action = "hide" | "unhide" | "dismiss";
 
@@ -25,7 +26,7 @@ export async function POST(req: Request) {
   const { action } = body;
   const targetType = body.targetType as ReportTargetType;
   if (
-    !body.targetId ||
+    !isUuid(body.targetId) ||
     !["comment", "list"].includes(targetType) ||
     !["hide", "unhide", "dismiss"].includes(action ?? "")
   ) {
@@ -44,7 +45,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  // unhide (restore) — comments only; a list is re-published by its owner.
+  // unhide (restore) — a comment comes straight back; a list is only released, and its owner decides
+  // whether to publish it again.
   if (targetType === "comment") await unhideComment(dbi, body.targetId);
+  else await liftListTakedown(dbi, body.targetId);
   return NextResponse.json({ ok: true });
 }

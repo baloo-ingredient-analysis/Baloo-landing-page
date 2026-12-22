@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getProductForPage } from "@/lib/db/queries/products";
 import { analyseViaEngine } from "@/lib/recognition";
+import { checkLimit, clientIp, tooMany } from "@/lib/ratelimit";
 
 // Internal engine-compare (feat/engine-compare): for one catalog product, return OUR stored analysis
 // and the recognition engine's output (adapted to our shapes) side by side, so we can judge the swap
@@ -11,6 +12,9 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
+  const rl = await checkLimit("compare", clientIp(req)); // each call can reach a paid engine
+  if (!rl.ok) return tooMany(rl.reset);
+
   const url = new URL(req.url);
   const slug = url.searchParams.get("slug");
   const locale = url.searchParams.get("locale") === "es" ? "es" : "en"; // en | es for the Spain-first look

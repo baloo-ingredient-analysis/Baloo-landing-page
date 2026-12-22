@@ -8,16 +8,16 @@
 // Optional-infra: no DB or no ANTHROPIC_API_KEY -> a typed failure, never a throw. Order M0 (legal)
 // still gates running the backfill against the live catalog. See docs/MERCADONA_SOURCE_PLAN.md.
 
-import { getMercadonaProductById, type MercadonaProduct } from "./mercadona";
+import type { MercadonaProduct } from "./mercadona";
 import { analyseIngredients } from "./analysis/pipeline";
 import { ingestAnalysis } from "./ingest";
 import { canonicalKey } from "./canonical";
-import { db, type Db } from "./db";
+import type { Db } from "./db";
 import { getProductBySlugOrKey } from "./db/queries/products";
 
 export type MercadonaImportResult =
   | { ok: true; slug: string; productId: string; reused: boolean }
-  | { ok: false; reason: "not_found" | "no_ingredients" | "no_db" | "no_key" | "analyse_failed" };
+  | { ok: false; reason: "no_ingredients" | "no_key" | "analyse_failed" };
 
 /** Core: import an already-fetched Mercadona product. Short-circuits a known barcode (never pays to
  *  analyse twice); otherwise analyse + persist. Rejects a product with no ingredient list — the hard
@@ -69,13 +69,4 @@ export async function importMercadonaMapped(
   if (!persisted) return { ok: false, reason: "analyse_failed" };
 
   return { ok: true, slug: persisted.slug, productId: persisted.productId, reused: false };
-}
-
-/** Import by Mercadona product id (the backfill path). */
-export async function importMercadonaById(id: number | string): Promise<MercadonaImportResult> {
-  const dbi = db();
-  if (!dbi) return { ok: false, reason: "no_db" };
-  const p = await getMercadonaProductById(id);
-  if (!p) return { ok: false, reason: "not_found" };
-  return importMercadonaMapped(dbi, p);
 }

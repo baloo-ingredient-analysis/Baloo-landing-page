@@ -3,7 +3,7 @@
 
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Db } from "../index";
-import { listItems, lists, profiles, saves, votes } from "../schema";
+import { listItems, listColumns, lists, profiles, saves, votes } from "../schema";
 import type { ListWithCountsAndOwner } from "./lists";
 
 export async function saveList(dbi: Db, userId: string, listId: string): Promise<void> {
@@ -32,7 +32,7 @@ export async function getSavedListsWithCounts(
 ): Promise<ListWithCountsAndOwner[]> {
   const rows = await dbi
     .select({
-      list: lists,
+      list: listColumns,
       savedAt: saves.createdAt,
       itemCount: sql<number>`(select count(*)::int from ${listItems} li where li.list_id = ${lists.id})`,
       saveCount: sql<number>`(select count(*)::int from ${saves} s2 where s2.list_id = ${lists.id})`,

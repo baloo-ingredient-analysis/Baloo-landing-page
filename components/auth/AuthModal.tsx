@@ -10,6 +10,9 @@ import { OAUTH_PROVIDERS, type OAuthProvider } from "@/lib/auth/oauthProviders";
 
 export type AuthMode = "signin" | "signup" | "upgrade" | "reset";
 
+const UNREACHABLE =
+  "We couldn't reach the sign-in service — check your connection and try again.";
+
 function friendly(message: string | undefined, mode: AuthMode): string {
   const m = message ?? "";
   if (m.includes("Invalid login credentials")) return "That email and password don't match.";
@@ -42,12 +45,13 @@ export function AuthModal({
   const [notice, setNotice] = useState<string | null>(null);
 
   async function submit() {
-    const sb = supabaseBrowser();
-    if (!sb || busy) return;
+    if (busy) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
+      const sb = await supabaseBrowser();
+      if (!sb) return setError(UNREACHABLE);
       if (mode === "reset") {
         // Send the reset email. Route it through /auth/callback (which exchanges the PKCE code and
         // establishes a recovery session) then on to /auth/reset to set the new password. Same
@@ -98,9 +102,9 @@ export function AuthModal({
   }
 
   async function oauth(provider: OAuthProvider) {
-    const sb = supabaseBrowser();
-    if (!sb) return;
     setError(null);
+    const sb = await supabaseBrowser();
+    if (!sb) return setError(UNREACHABLE);
     const { error } = await sb.auth.signInWithOAuth({
       provider,
       options: { redirectTo: `${window.location.origin}/auth/callback` },
@@ -109,10 +113,14 @@ export function AuthModal({
   }
 
   async function guest() {
-    const sb = supabaseBrowser();
-    if (!sb || busy) return;
+    if (busy) return;
     setBusy(true);
     setError(null);
+    const sb = await supabaseBrowser();
+    if (!sb) {
+      setBusy(false);
+      return setError(UNREACHABLE);
+    }
     const { error } = await sb.auth.signInAnonymously();
     setBusy(false);
     if (error) return setError(friendly(error.message, mode));

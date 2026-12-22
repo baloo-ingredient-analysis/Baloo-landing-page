@@ -5,7 +5,7 @@
 // text can never be AI-invented (Jitain's hard requirement). Pure given its buffers → unit-testable with
 // no network. See docs/SHARE_CARDS.md.
 
-import sharp from "sharp";
+import sharp, { type OverlayOptions } from "sharp";
 import type { HeroRatio } from "./prompt";
 
 export type CompositeInput = {
@@ -123,7 +123,7 @@ export async function compositeHero(input: CompositeInput): Promise<Buffer> {
   // Blur the shadow ellipses into soft contact shadows (rasterise the SVG, then blur).
   const shadow = await sharp(shadowSvg(placed, fw, fh)).png().blur(26).toBuffer();
 
-  const layers: sharp.OverlayOptions[] = [
+  const layers: OverlayOptions[] = [
     { input: shadow, top: 0, left: 0 },
     ...placed.map((p) => ({ input: p.buf, top: p.top, left: p.left })),
   ];

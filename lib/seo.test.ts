@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { absoluteUrl, breadcrumbJsonLd, productJsonLd } from "./seo";
+import { absoluteUrl, breadcrumbJsonLd, itemListJsonLd, jsonLdHtml, productJsonLd } from "./seo";
 
 // siteUrl() reads env at call time, so pin it for deterministic URLs.
 const ORIG = process.env.NEXT_PUBLIC_SITE_URL;
@@ -49,6 +49,15 @@ describe("productJsonLd", () => {
     expect(node).not.toHaveProperty("brand");
     expect(node).not.toHaveProperty("description");
     expect(node).not.toHaveProperty("image");
+  });
+});
+
+describe("jsonLdHtml", () => {
+  it("can't be broken out of by a list title, and still parses to the same data", () => {
+    const node = itemListJsonLd({ name: "</script><script>alert(1)</script>", slug: "x", items: [] });
+    const html = jsonLdHtml(node);
+    expect(html).not.toContain("<");
+    expect(JSON.parse(html)).toEqual(node);
   });
 });
 

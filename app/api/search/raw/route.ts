@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { searchOffRaw } from "@/lib/openfoodfacts";
+import { checkLimit, clientIp, tooMany } from "@/lib/ratelimit";
+import { MAX_TEXT } from "@/lib/validate";
 
 export const runtime = "nodejs";
 
@@ -14,7 +16,10 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const q = url.searchParams.get("q") ?? "";
   const mode = url.searchParams.get("mode") === "brand" ? "brand" : "text";
-  if (q.trim().length < 2) return NextResponse.json({ off: [], total: 0, queried: "" });
+  if (q.trim().length < 2 || q.length > MAX_TEXT.searchQuery)
+    return NextResponse.json({ off: [], total: 0, queried: "" });
+  const rl = await checkLimit("search", clientIp(req));
+  if (!rl.ok) return tooMany(rl.reset);
   const { candidates, total, queried } = await searchOffRaw(q, mode, 25);
   return NextResponse.json({ off: candidates, total, queried });
 }

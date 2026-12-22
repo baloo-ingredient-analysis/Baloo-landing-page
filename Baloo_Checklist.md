@@ -200,12 +200,11 @@ analyse engine, identity short-circuit, offers RLS, and the `maxTokens` prod-bug
 - [ ] *(Optional)* D-G9 restyle of the moderation surfaces — **CD**
 
 ## Ops / pre-launch
+- [x] **Migration `0020`** applied to the live database, 23 Dec 2026 (closed a self-promotion-to-admin hole)
 - [ ] **Enable Auth leaked-password protection** in the Supabase dashboard *(advisor WARN)* — **M**
 - [ ] *(Low priority)* Move `pg_trgm` out of the `public` schema *(advisor WARN)* — **M**
 - [ ] Verify **Vercel prod env vars**: `DATABASE_URL`, Supabase keys, `ANTHROPIC_API_KEY`, `FIRECRAWL_API_KEY` — **M**
-- [ ] **Upstash REST vars** (`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) — the Vercel Redis
-      integration exposed `REDIS_URL`, which our code doesn't read. The homepage board and the caches
-      stay empty until this is fixed. *Small fix, visible payoff.* — **M**
+- [x] **Upstash REST vars** set and verified live, 22 Dec 2026. Free databases are deleted after 14 idle days. — **M**
 - [ ] Run `npx tsx scripts/make-admin.ts <jitain-handle>` once he has an account — **M**
 - [ ] Decide: promote `/feed` to the **signed-in homepage**? (one-line change) — **J**
 - [ ] Decide: commit or gitignore the untracked `.agents/`, `.claude/skills/`, `skills-lock.json`,
@@ -215,7 +214,7 @@ analyse engine, identity short-circuit, offers RLS, and the `maxTokens` prod-bug
 - [ ] Confirm **analysis stays normalised** (shared `what_it_is` cache) rather than a JSONB blob — *recommended; he can veto*
 - [ ] Confirm the **OFF stance**: on-demand + walled-off now; **legal advice before any B2B/paid use**
 - [ ] Confirm **no pricing in v1**, with the plumbing ready for a future affiliate layer (visible disclosure)
-- [ ] **Legal review of the OFF (ODbL) licence** before OFF data touches anything sold — **J**
+- [ ] **Legal review of the OFF (ODbL) licence** (attribution is live; share-alike is the open part) before OFF data touches anything sold — **J**
 
 ## Backlog (recorded, not scheduled)
 - [ ] **M1 — True one-tap "Share list to Instagram Stories"** → **mobile app only** (Meta Sharing-to-Stories
