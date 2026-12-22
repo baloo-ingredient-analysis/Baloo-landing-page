@@ -10,7 +10,7 @@
 
 import { NextResponse } from "next/server";
 import { Ratelimit } from "@upstash/ratelimit";
-import { Redis } from "@upstash/redis";
+import { redisClient } from "./redis";
 import { ipAddress } from "@vercel/functions";
 
 // Named limiters — sliding window keeps short bursts honest. Tune the numbers here.
@@ -49,18 +49,9 @@ export const MAX_ITEMS_PER_LIST = 250;
 
 export type LimiterName = keyof typeof LIMITS;
 
-let redis: Redis | null | undefined;
-function client(): Redis | null {
-  if (redis !== undefined) return redis;
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  redis = url && token ? new Redis({ url, token }) : null;
-  return redis;
-}
-
 const limiters = new Map<LimiterName, Ratelimit>();
 function limiter(name: LimiterName): Ratelimit | null {
-  const c = client();
+  const c = redisClient();
   if (!c) return null;
   let l = limiters.get(name);
   if (!l) {

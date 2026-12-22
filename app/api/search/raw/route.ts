@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 // query, plus the total count OFF reports (so we can compare recall/precision). `mode` selects the
 // query shape for the brand-search experiment:
 //   • text  (default) — free-text q=<query>, what the live pipeline uses.
-//   • brand           — fielded q=brands_tags:"<normalized>", a precise brand match.
+//   • brand           — fielded query on `brands` (see brandClause), a precise brand match.
 // Read-only, OFF is public + optional-infra (returns empty on failure). Not linked from the main app.
 export async function GET(req: Request) {
   const url = new URL(req.url);

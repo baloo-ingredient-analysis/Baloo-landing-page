@@ -9,6 +9,26 @@
 > touched. This is part of "done". If Notion memory becomes writable later (workspace upgraded), mirror
 > this context there too (see `notion://docs/memory`).
 
+## Current state (22 Dec 2026) — read this first
+- **Working copy moved out of OneDrive** to `C:\Users\pite2\proyectos\baloo-web` (OneDrive offloaded
+  `node_modules` and crashed lint). Do not work from the old OneDrive copy.
+- **Catalog seeding + Mercadona is merged and deployed** (PR #47, squash `322c362`).
+- **PR #43 (Instagram desktop) is redundant:** its change reached `main` inside PR #45. Retested on
+  production 22 Dec: the desktop button saves the card and opens Instagram. The PR can be closed.
+- **On hold:** seeding from the OFF dump waits for Jitain (OK on spend and product count). Taking
+  nutrition from the engine waits for Igor (his known engine URL no longer resolves).
+- **Two live search problems found and fixed in code 22 Dec** (same PR as this note):
+  1. **OFF renamed its search fields.** search.openfoodfacts.org rejects `brands_tags` and
+     `countries_tags` with HTTP 400; it now uses `brands` and `countries`, with values such as
+     `xx:casa-tarradellas` and `en:spain`. Brand search and the ES/UK filter had been failing silently.
+     Fixed in `lib/openfoodfacts.ts` (`brandClause`, `cleanOffBrand`), and rejected queries are now logged.
+     The barcode API still uses the old names (checked 22 Dec), so `mapOffProduct` must stay as it is.
+  2. **Every production search took about 14s.** The likely cause is that the Upstash variables on Vercel
+     point to a Redis host that no longer answers. `lib/redis.ts` is now the one shared client and gives up
+     quickly (one retry, 1s limit). **Miquel still has to fix the database itself:** until then there is no
+     caching, no homepage board and no rate limiting on the paid routes.
+- **Production URL:** `baloo-web-git-main-pitelet.vercel.app`. `baloo-web.vercel.app` is someone else's site.
+
 ## Where things live (so nothing gets re-derived)
 - **Code:** this repo, `baloo-ingredient-analysis/Baloo-landing-page`. Deep reference in `docs/`
   (ARCHITECTURE, CHANGELOG, SHARE_CARDS), root `CLAUDE.md`, `PRODUCT.md`, `DESIGN.md`,
@@ -44,7 +64,7 @@ Sign-in · Settings · Moderation. Mobile app screens: still to design.
   ingredient list — the per-ingredient breakdown is the whole point. Fix an empty search by seeding
   WIDER, never by loosening the gate.
 
-## Catalog seeding + Mercadona source (19 Dec 2026, branch `feat/seed-catalog-search`, NOT merged)
+## Catalog seeding + Mercadona source (19 Dec 2026, merged 22 Dec in PR #47)
 Search tested badly on a call ("pesto" → ~2 results, no ingredients) because the catalog was nearly
 empty and cold queries fell back to live OFF. Two parts, both keep the full-ingredient gate intact:
 - **Search polish (Part 1):** OFF result cards now show an ingredient preview line + a "From Open Food

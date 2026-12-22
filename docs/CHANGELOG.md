@@ -7,7 +7,15 @@
 
 ## Beta hardening track (shipped to `main`, newest first)
 
-### Session 18–19 Dec 2026 — catalog seeding + Mercadona source — `feat/seed-catalog-search` (ON BRANCH, not merged; seed data already live in prod)
+### 22 Dec 2026 — live search repair
+- **OFF search fields.** OFF renamed `brands_tags`/`countries_tags` to `brands`/`countries` on its search
+  service, so our brand search and ES/UK filter failed silently with HTTP 400. Both work again, the brand
+  search covers the spellings OFF files a brand under, brands no longer display as `xx:Tesco`, and a
+  rejected OFF query is now logged. "casa tarradellas" went from 1 OFF result to 6, "pesto" from 6 to 12.
+- **Redis fails fast.** One shared client in `lib/redis.ts` with one retry and a 1s limit. The SDK default
+  cost about 4.5s per call when the database was unreachable, and search makes three calls.
+
+### Session 18–19 Dec 2026 — catalog seeding + Mercadona source — PR #47 (merged 22 Dec, `322c362`)
 - **Why:** search tested badly on a call ("pesto" → ~2 results, no ingredients) — the catalog was nearly
   empty, so cold queries fell back to live OFF. Fix = fill the catalog WIDER; the full-ingredient gate
   stays untouched (never surface a product without a complete list).

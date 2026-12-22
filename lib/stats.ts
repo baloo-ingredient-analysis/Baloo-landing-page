@@ -3,18 +3,7 @@
 // fire-and-forget: a missing Upstash config or a Redis outage is a silent no-op and must never
 // slow or break the user flow. No PII — product / retailer / country-level / time only.
 
-import { Redis } from "@upstash/redis";
-
-// Lazy client, same pattern as lib/cache.ts: null when Upstash isn't configured.
-let redis: Redis | null = null;
-function client(): Redis | null {
-  if (redis) return redis;
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
-  redis = new Redis({ url, token });
-  return redis;
-}
+import { redisClient as client } from "./redis";
 
 const RECENT_KEY = "baloo:scans:recent";
 const RETAILERS_KEY = "baloo:stats:retailers";
