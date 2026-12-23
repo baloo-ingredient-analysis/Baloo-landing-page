@@ -50,10 +50,12 @@ export async function importOffMapped(dbi: Db, off: OffProduct): Promise<ImportR
           brand: off.brand,
           barcode: off.barcode,
           retailer: null,
+          imageUrl: off.imageUrl,
           ingredients: eng.analysis.ingredients,
           product_summary: eng.analysis.product_summary || null,
           nutrition: eng.analysis.nutrition ?? off.nutrition ?? undefined,
           countries: off.countries,
+          source: "open_food_facts", // photo and markets are still OFF's, so the licence credit must show
         });
         if (persisted) {
           return { ok: true, slug: persisted.slug, productId: persisted.productId, reused: false };

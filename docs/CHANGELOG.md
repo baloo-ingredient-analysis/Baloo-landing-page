@@ -7,6 +7,14 @@
 
 ## Beta hardening track (shipped to `main`, newest first)
 
+### 23 Dec 2026 — engine-first barcode import, switched off (PR #42)
+- **Direction (Jitain, 22 Dec):** analysis goes through Igor's engine first. This covers barcode and search-miss
+  imports only; the paste flow still uses our own analysis. Nothing changes until `ENGINE_FIRST=1`.
+- **Nutrition fix:** the engine sends `saturated_fat_g`, `carbs_g` and `fiber_g`; our adapter read other names and
+  dropped those three rows.
+- Engine imports keep the packshot and the Open Food Facts credit.
+- One 25s limit covers the whole engine lookup, which leaves 35s for the fallback analysis.
+
 ### 22 Dec 2026 — project review (`chore/project-review`)
 Full findings, measurements and next ideas: [`PROJECT_REVIEW_2026-12.md`](PROJECT_REVIEW_2026-12.md).
 - **Database access closed (migration `0020`).** Any signed-in user could set `is_admin` on their own profile
