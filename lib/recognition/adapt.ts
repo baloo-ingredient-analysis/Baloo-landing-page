@@ -86,10 +86,10 @@ function adaptIngredient(i: EngineIngredient): Ingredient {
 const NUTRIENT_FIELDS: { key: keyof EngineNutrition; name: string; unit: string }[] = [
   { key: "energy_kcal", name: "Energy", unit: "kcal" },
   { key: "fat_g", name: "Fat", unit: "g" },
-  { key: "saturates_g", name: "Saturates", unit: "g" },
-  { key: "carbohydrate_g", name: "Carbohydrate", unit: "g" },
+  { key: "saturated_fat_g", name: "Saturates", unit: "g" },
+  { key: "carbs_g", name: "Carbohydrate", unit: "g" },
   { key: "sugars_g", name: "Sugars", unit: "g" },
-  { key: "fibre_g", name: "Fibre", unit: "g" },
+  { key: "fiber_g", name: "Fibre", unit: "g" },
   { key: "protein_g", name: "Protein", unit: "g" },
   { key: "salt_g", name: "Salt", unit: "g" },
 ];

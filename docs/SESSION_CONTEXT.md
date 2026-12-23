@@ -201,6 +201,9 @@ empty and cold queries fell back to live OFF. Two parts, both keep the full-ingr
   the two axes, score-free; it does **not** expose a product image URL. Cautious about AI risk; wrote the
   Oct 2026 competitor analysis. Engine presentation lags the web — don't flip `ENGINE_FIRST=1` in prod
   until he polishes.
+  **23 Dec 2026:** Jitain decided analysis goes through the engine first (PR #42, still switched off). Re-test
+  that day: some wrong texts (salt explained as the sal tree), several explanations over 38s, no nutrition
+  for the gap products.
 
 ## AI-bot text (one of Jitain's "big wins") — already done in code
 `app/llms.txt`, `app/list/[slug]/llms.txt`, `app/p/[slug]/llms.txt` + JSON-LD (`lib/seo.ts`) + AEO

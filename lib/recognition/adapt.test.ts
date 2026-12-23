@@ -13,10 +13,10 @@ const sample: ExplainResponse = {
     amount_basis: "100g",
     energy_kcal: 300,
     fat_g: 24,
-    saturates_g: 2.5,
-    carbohydrate_g: 12,
+    saturated_fat_g: 2.5,
+    carbs_g: 12,
     sugars_g: 1,
-    fibre_g: 5,
+    fiber_g: 5,
     protein_g: 7,
     salt_g: 1.1,
     daily_reference: { standard: "uk_adult_ri", context: "…", nutrients: [{ id: "energy", amount: 300, unit: "kcal", reference: 2000, percent: 15 }] },
@@ -67,7 +67,10 @@ describe("adaptExplain", () => {
 
   it("maps the nutrition panel into rows per 100g", () => {
     expect(a.nutrition?.per).toBe("100g");
-    expect(a.nutrition?.nutrients).toHaveLength(8);
+    expect(a.nutrition?.nutrients.map((n) => [n.name, n.per_100g])).toEqual([
+      ["Energy", "300"], ["Fat", "24"], ["Saturates", "2.5"], ["Carbohydrate", "12"],
+      ["Sugars", "1"], ["Fibre", "5"], ["Protein", "7"], ["Salt", "1.1"],
+    ]);
     expect(a.nutrition?.nutrients.find((n) => n.name === "Energy")).toEqual({ name: "Energy", unit: "kcal", per_100g: "300", per_serving: null });
     expect(a.nutrition?.nutrients.find((n) => n.name === "Salt")).toMatchObject({ per_100g: "1.1", unit: "g" });
   });

@@ -53,15 +53,16 @@ export type EngineDailyReference = {
   nutrients?: EngineNutrient[];
 };
 
+// Field names are the ones the live engine sends (checked 23 Dec 2026): `saturated_fat_g`, `carbs_g`, `fiber_g`.
 // The nutrition panel is a FLAT object (one field per nutrient) plus the derived reference-intake block.
 export type EngineNutrition = {
   amount_basis?: "100g" | "100ml" | "serving";
   energy_kcal?: number | null;
   fat_g?: number | null;
-  saturates_g?: number | null;
-  carbohydrate_g?: number | null;
+  saturated_fat_g?: number | null;
+  carbs_g?: number | null;
   sugars_g?: number | null;
-  fibre_g?: number | null;
+  fiber_g?: number | null;
   protein_g?: number | null;
   salt_g?: number | null;
   daily_reference?: EngineDailyReference | null;
