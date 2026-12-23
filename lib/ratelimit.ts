@@ -10,7 +10,7 @@
 
 import { NextResponse } from "next/server";
 import { Ratelimit } from "@upstash/ratelimit";
-import { Redis } from "@upstash/redis";
+import { redisClient } from "./redis";
 import { ipAddress } from "@vercel/functions";
 
 // Named limiters — sliding window keeps short bursts honest. Tune the numbers here.
@@ -23,11 +23,15 @@ const LIMITS = {
   nutritionContext: { tokens: 30, window: "60 s" },
   explain: { tokens: 20, window: "60 s" },
   productsAnalyze: { tokens: 10, window: "60 s" },
-  // Semantic search (SS3) — embeds the query (a small paid call), keyed by IP. Generous for typing.
-  search: { tokens: 30, window: "60 s" },
+  // Search-as-you-type, keyed by IP: Postgres + Open Food Facts + (when enabled) a small paid embedding.
+  search: { tokens: 60, window: "60 s" },
   // OFF live-lookup: a catalog miss that pulls a product from Open Food Facts and analyses it once.
   // Paid path (one Claude call on a new product), so keep it modest per IP.
   offLookup: { tokens: 10, window: "60 s" },
+  // The internal /compare tools: unlinked, but public URLs that reach paid services. Keyed by IP.
+  compare: { tokens: 10, window: "60 s" },
+  // Email capture, keyed by IP — nobody joins a waiting list more than a couple of times.
+  subscribe: { tokens: 5, window: "60 s" },
   // Public v1 API (mobile integration) — keyed by the service key's LABEL, not IP/user. Generous
   // for a backend caller; tighten per-endpoint when the paid routes land.
   apiV1: { tokens: 60, window: "60 s" },
@@ -49,18 +53,9 @@ export const MAX_ITEMS_PER_LIST = 250;
 
 export type LimiterName = keyof typeof LIMITS;
 
-let redis: Redis | null | undefined;
-function client(): Redis | null {
-  if (redis !== undefined) return redis;
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  redis = url && token ? new Redis({ url, token }) : null;
-  return redis;
-}
-
 const limiters = new Map<LimiterName, Ratelimit>();
 function limiter(name: LimiterName): Ratelimit | null {
-  const c = client();
+  const c = redisClient();
   if (!c) return null;
   let l = limiters.get(name);
   if (!l) {

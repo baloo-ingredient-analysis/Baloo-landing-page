@@ -8,12 +8,13 @@
 
 import { and, desc, eq, ilike, inArray, or } from "drizzle-orm";
 import type { Db } from "../index";
-import { listItems, lists, profiles, products, saves, votes, type Product } from "../schema";
+import { listColumns, listItems, lists, productColumns, profiles, products, saves, votes, type Product } from "../schema";
 import { sql } from "drizzle-orm";
 import { toVectorLiteral } from "../../embeddings";
 import { productAvailability, blendGeoRank } from "../../region";
 import { isBetaMarket } from "../../openfoodfacts";
 import { GEO_WEIGHTS } from "../../config";
+import { likePattern } from "./products";
 import type { ListWithCountsAndOwner } from "./lists";
 
 export type SearchResults = {
@@ -70,35 +71,50 @@ export async function searchAll(
 ): Promise<SearchResults> {
   const term = q.trim();
   if (term.length < 2) return { products: [], lists: [] };
-  const pat = `%${term}%`;
+  const pat = likePattern(term);
   const candidateN = Math.max(limitEach * 2, 20); // widen the pool before fusion
 
-  const keywordProducts = await dbi
-    .select()
-    .from(products)
-    .where(or(ilike(products.name, pat), ilike(products.brand, pat)))
-    .orderBy(desc(products.createdAt))
-    .limit(candidateN);
+  const vec = queryEmbedding?.length ? toVectorLiteral(queryEmbedding) : null;
 
-  let semanticProducts: Product[] = [];
-  if (queryEmbedding && queryEmbedding.length) {
-    const vec = toVectorLiteral(queryEmbedding);
-    semanticProducts = await dbi
-      .select()
+  // The four candidate queries don't depend on each other, so they run together.
+  const [keywordProducts, semanticProducts, kwLists, semLists] = await Promise.all([
+    dbi
+      .select(productColumns)
       .from(products)
-      .where(
-        sql`${products.embedding} is not null and (${products.embedding} <=> ${vec}::vector) < ${SEMANTIC_MAX_DISTANCE}`,
-      )
-      .orderBy(sql`${products.embedding} <=> ${vec}::vector`)
-      .limit(candidateN);
-  }
+      .where(or(ilike(products.name, pat), ilike(products.brand, pat)))
+      .orderBy(desc(products.createdAt))
+      .limit(candidateN),
+    vec
+      ? dbi
+          .select(productColumns)
+          .from(products)
+          .where(
+            sql`${products.embedding} is not null and (${products.embedding} <=> ${vec}::vector) < ${SEMANTIC_MAX_DISTANCE}`,
+          )
+          .orderBy(sql`${products.embedding} <=> ${vec}::vector`)
+          .limit(candidateN)
+      : [],
+    dbi
+      .select({ id: lists.id })
+      .from(lists)
+      .where(and(eq(lists.isPublic, true), or(ilike(lists.title, pat), ilike(lists.description, pat))))
+      .orderBy(desc(lists.updatedAt))
+      .limit(candidateN),
+    vec
+      ? dbi
+          .select({ id: lists.id })
+          .from(lists)
+          .where(
+            sql`${lists.isPublic} = true and ${lists.embedding} is not null and (${lists.embedding} <=> ${vec}::vector) < ${SEMANTIC_MAX_DISTANCE}`,
+          )
+          .orderBy(sql`${lists.embedding} <=> ${vec}::vector`)
+          .limit(candidateN)
+      : [],
+  ]);
 
   // ES/UK market gate (mirrors the OFF search gate): hide catalog products KNOWN to be sold only in
   // other markets (a Finnish-market Coke that was analysed earlier). Unknown market → kept.
-  const fused =
-    queryEmbedding && queryEmbedding.length
-      ? fuseByRank([keywordProducts, semanticProducts])
-      : keywordProducts;
+  const fused = vec ? fuseByRank([keywordProducts, semanticProducts]) : keywordProducts;
   const relevanceRanked = fused.filter((p) => isBetaMarket(p.countries)).slice(0, limitEach);
 
   // GR4: light geo tiebreak on the visible page — reorders near-equal relevance, never overrides it.
@@ -113,35 +129,11 @@ export async function searchAll(
   // Lists (L3): hybrid like products when an embedding is available — keyword (ILIKE title/description)
   // fused with the pgvector-nearest PUBLIC lists. Keyword-only without an embedding (unchanged). We fuse
   // ids first, then run ONE aggregation for the winners and restore the fused order.
-  const kwListIds = (
-    await dbi
-      .select({ id: lists.id })
-      .from(lists)
-      .where(and(eq(lists.isPublic, true), or(ilike(lists.title, pat), ilike(lists.description, pat))))
-      .orderBy(desc(lists.updatedAt))
-      .limit(candidateN)
-  ).map((r) => r.id);
-
-  let semListIds: string[] = [];
-  if (queryEmbedding && queryEmbedding.length) {
-    const vec = toVectorLiteral(queryEmbedding);
-    semListIds = (
-      await dbi
-        .select({ id: lists.id })
-        .from(lists)
-        .where(
-          sql`${lists.isPublic} = true and ${lists.embedding} is not null and (${lists.embedding} <=> ${vec}::vector) < ${SEMANTIC_MAX_DISTANCE}`,
-        )
-        .orderBy(sql`${lists.embedding} <=> ${vec}::vector`)
-        .limit(candidateN)
-    ).map((r) => r.id);
-  }
-
-  const fusedListIds = fuseIds([kwListIds, semListIds]).slice(0, limitEach);
+  const fusedListIds = fuseIds([kwLists.map((r) => r.id), semLists.map((r) => r.id)]).slice(0, limitEach);
   const listAgg = fusedListIds.length
     ? await dbi
         .select({
-          list: lists,
+          list: listColumns,
           itemCount: sql<number>`count(distinct ${listItems.id})::int`,
           saveCount: sql<number>`count(distinct ${saves.userId})::int`,
           likeCount: sql<number>`(select count(*)::int from ${votes} v where v.target_type = 'list' and v.target_id = ${lists.id})`,

@@ -2,9 +2,12 @@
 // a forum (D-G7/G8 handoff §4). Community comments are opinion; the factual answer comes from
 // Baloo's "Explain this" card (G8b), never from a vote on a comment.
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../index";
 import { comments, products, profiles, votes } from "../schema";
+import { isUuid } from "../../validate";
+import { getListForViewer } from "./lists";
+import { getProductById } from "./products";
 
 export type CommentAuthor = { handle: string; displayName: string };
 export type ProductRef = { slug: string; name: string };
@@ -63,12 +66,32 @@ export type CommentTarget = { productId: string } | { listId: string };
 const targetEq = (t: CommentTarget) =>
   "productId" in t ? eq(comments.productId, t.productId) : eq(comments.listId, t.listId);
 
-export async function getCommentCount(dbi: Db, target: CommentTarget): Promise<number> {
-  const [row] = await dbi
-    .select({ n: sql<number>`count(*)::int` })
+// Can this viewer see the thing being discussed? False for an unknown id and for someone else's
+// private list, whose thread must be as invisible as the list itself.
+export async function canSeeTarget(
+  dbi: Db,
+  target: CommentTarget,
+  viewerId: string | null,
+): Promise<boolean> {
+  return "productId" in target
+    ? !!(await getProductById(dbi, target.productId))
+    : !!(await getListForViewer(dbi, target.listId, viewerId));
+}
+
+// Same question for a comment: it exists, isn't hidden, and its target is visible to this viewer.
+export async function canSeeComment(
+  dbi: Db,
+  commentId: string,
+  viewerId: string | null,
+): Promise<boolean> {
+  if (!isUuid(commentId)) return false;
+  const [c] = await dbi
+    .select({ productId: comments.productId, listId: comments.listId })
     .from(comments)
-    .where(targetEq(target));
-  return row?.n ?? 0;
+    .where(and(eq(comments.id, commentId), isNull(comments.hiddenAt)))
+    .limit(1);
+  if (!c) return false;
+  return c.listId ? !!(await getListForViewer(dbi, c.listId, viewerId)) : true;
 }
 
 // The whole thread for a product OR list, hydrated (author + vote count + viewer's vote), bulk — no N+1.
@@ -80,7 +103,9 @@ export async function getThread(
   const rows = await dbi
     .select({ c: comments, handle: profiles.handle, displayName: profiles.displayName })
     .from(comments)
-    .innerJoin(profiles, eq(profiles.id, comments.userId))
+    // LEFT join: a deleted account leaves its comments behind with no author (S7a). An inner join
+    // dropped those rows, and every reply other people had written under them.
+    .leftJoin(profiles, eq(profiles.id, comments.userId))
     .where(targetEq(target));
   if (rows.length === 0) return [];
 
@@ -123,7 +148,7 @@ export async function getThread(
   }
 
   const toNode = (r: (typeof rows)[number]): ThreadComment => {
-    const hidden = !!r.c.hiddenAt;
+    const hidden = !!r.c.hiddenAt || r.handle === null; // no author left = tombstone
     // Tombstone: hidden content leaks neither its text, author, nor its references.
     const resolved = hidden ? { body: "", refs: [] as ProductRef[] } : resolveRefs(r.c.body, refMap);
     return {
@@ -132,7 +157,7 @@ export async function getThread(
       ts: r.c.createdAt.toISOString(),
       author: hidden
         ? { handle: "", displayName: "" }
-        : { handle: r.handle, displayName: r.displayName },
+        : { handle: r.handle ?? "", displayName: r.displayName ?? "" },
       votes: hidden ? 0 : (counts.get(r.c.id) ?? 0),
       viewerVoted: hidden ? false : voted.has(r.c.id),
       hidden,
@@ -171,6 +196,7 @@ export async function addComment(
   const productId = "productId" in input.target ? input.target.productId : null;
   const listId = "listId" in input.target ? input.target.listId : null;
   if (input.parentId) {
+    if (!isUuid(input.parentId)) return { ok: false, error: "bad_parent" };
     const [parent] = await dbi
       .select({
         parentId: comments.parentId,
@@ -221,10 +247,11 @@ export async function getCommentForExplain(
 ): Promise<{ productId: string | null; body: string } | null> {
   // productId is null for a LIST comment — "Explain this" is product-grounded, so the caller treats a
   // null product as "can't explain" (the UI already hides the affordance for list threads).
+  if (!isUuid(commentId)) return null;
   const [row] = await dbi
     .select({ productId: comments.productId, body: comments.body })
     .from(comments)
-    .where(eq(comments.id, commentId))
+    .where(and(eq(comments.id, commentId), isNull(comments.hiddenAt))) // never explain removed text
     .limit(1);
   return row ?? null;
 }

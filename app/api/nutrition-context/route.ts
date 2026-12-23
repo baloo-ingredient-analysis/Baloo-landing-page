@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { NextResponse } from "next/server";
 import { generateText } from "ai";
 import { anthropic } from "@ai-sdk/anthropic";
@@ -28,39 +29,40 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
-  const { key, product_name, serving_size, nutrition, profile_id } = (body ?? {}) as {
-    key?: string;
-    product_name?: string;
-    serving_size?: string | null;
+  const { product_name, serving_size, nutrition, profile_id } = (body ?? {}) as {
+    product_name?: unknown;
+    serving_size?: unknown;
     nutrition?: unknown;
-    profile_id?: string;
+    profile_id?: unknown;
   };
 
   const parsedNutrition = nutritionSchema.safeParse(nutrition);
-  if (!product_name || !parsedNutrition.success) {
+  if (typeof product_name !== "string" || !product_name || !parsedNutrition.success) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
-  const profile = getProfile(profile_id);
+  const profile = getProfile(typeof profile_id === "string" ? profile_id : undefined);
   const computation = computeNutrition(parsedNutrition.data, profile);
   const highlights = pickHighlights(computation);
   if (highlights.length === 0) {
     return NextResponse.json({ context: "" });
   }
 
-  const cacheKey = key ? `ctx:${key}:${profile.id}` : null;
-  if (cacheKey) {
-    const cached = await cacheGetText(cacheKey);
-    if (cached) return NextResponse.json({ context: cached, cached: true });
-  }
-
   const facts = {
-    product_name,
-    serving_size: serving_size ?? parsedNutrition.data.serving_size,
+    product_name: product_name.slice(0, 200),
+    serving_size:
+      (typeof serving_size === "string" ? serving_size : parsedNutrition.data.serving_size)?.slice(0, 100) ??
+      null,
     basis: computation.basis,
     profileLabel: profile.label,
     highlights,
   };
+
+  // Keyed by the facts themselves, not by an id the client sends: the same facts share one sentence,
+  // and nobody can plant a sentence under another product's key.
+  const cacheKey = `ctx:${createHash("sha256").update(JSON.stringify(facts)).digest("hex")}`;
+  const cached = await cacheGetText(cacheKey);
+  if (cached) return NextResponse.json({ context: cached, cached: true });
 
   let context: string;
   if (!process.env.ANTHROPIC_API_KEY) {
@@ -70,6 +72,7 @@ export async function POST(req: Request) {
       const { text } = await generateText({
         model: anthropic(MODEL),
         prompt: nutritionContextPrompt(facts),
+        maxTokens: 300, // one short sentence
       });
       context = text.trim() || fallbackContextSentence(facts);
     } catch (err) {
@@ -78,6 +81,6 @@ export async function POST(req: Request) {
     }
   }
 
-  if (cacheKey && context) await cacheSetText(cacheKey, context);
+  if (context) await cacheSetText(cacheKey, context);
   return NextResponse.json({ context });
 }

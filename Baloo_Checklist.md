@@ -5,7 +5,7 @@
 > `Baloo_Phase3_ProductOffer_Reconciliation.md` (the plan) and `Baloo_Phase3_Build_Orders.md` (the spec).
 >
 > **Owners:** **M** = Miquel · **J** = Jitain · **CC** = Claude Code · **CD** = Claude Design
-> **Last updated:** after `58ad98a` (org pass) — **launch pivot: see `Baloo_Launch_Plan.md`**
+> **Last updated:** 22 Dec 2026, after PR #47 (statuses checked against `main`) — **launch pivot: see `Baloo_Launch_Plan.md`**
 
 ## 🚀 Launch track (beta) — the new top priority
 > Jitain wants a beta out **soon**. Full ordering + locked decisions in `Baloo_Launch_Plan.md`.
@@ -63,7 +63,7 @@
       card preview + WhatsApp/Telegram/X/Facebook intents (`lib/share.ts`) + Copy link + Save image +
       native `Share…` sharing the card as a `File` (puts Instagram in the mobile OS sheet). Reuses the
       existing OG card; profiles degrade to link-only. Verified live. — **CC**
-  - [ ] Follow-ups: portrait/IG-optimised card · profile + product cards · product-page mount — **CC**
+  - [x] Follow-ups ✅ shipped: portrait/IG-optimised card · profile + product cards · product-page mount — **CC**
 
 **Tier A — security (17 July audit; a beta with real users needs these):**
 > Auth verdict: **we already use a third-party provider — Supabase Auth.** Not rolling our own; no
@@ -105,8 +105,7 @@
       origin in `connect-src`). Verified: present + zero CSP violations + sign-in works. — **CC done**
   - [ ] **M toggles:** enable **leaked-password protection** (Supabase → Auth → Passwords; clears the
         advisor WARN) + **Vercel WAF / Attack Challenge Mode** (Vercel → Firewall) — **M**
-  - [ ] *(later)* flip CSP to **enforcing** once report-only is clean in prod (pairs with S6's report
-        endpoint) — **CC**
+  - [x] CSP flipped to **enforcing** ✅ (`7d814be`) — **CC**
   - [ ] *(dropped from S5)* "zod on every body" — free-text routes already cap server-side; fold any
         standardization into S4 — **CC**
 - [~] **S6 — Error monitoring** (Sentry) — "stable from the get-go" = knowing prod broke first
@@ -126,10 +125,10 @@
 - [ ] **S8 — Privacy policy + terms** on baloo.life *(no cookie banner needed while analytics-free)* — **J**
 
 **Tier B — fast-follow (days after beta):**
-- [ ] **N1 — In-app notifications** — a bell + unread count over the existing `activity` table (G6) — **CC**
+- [x] **N1 — In-app notifications** ✅ shipped (PRs #10, #12, #28) — a bell + unread count over the existing `activity` table (G6) — **CC**
 - [ ] **N2 — Email notifications** *(needs S3)* — same events, **digest-batched**, prefs + opt-out;
       default digest-only, never per-event blasting — **CC**
-- [ ] **L3 — AI semantic search over public lists** (search-as-homepage; pgvector vs LLM-rerank TBD) — **CC**
+- [x] **L3 — AI semantic search over public lists** ✅ shipped with pgvector (PR #3) — **CC**
 - [x] **L6 (upvote removal) — Save-only** ✅ shipped, then **partly reversed by L8** (Like is back on
       lists). Comment upvotes unchanged. — **CC**
 - [x] **L8 — Lists: public Like + private Save; product "Add to my list"** ✅ shipped: Like reuses the
@@ -143,7 +142,7 @@
       Recently analysed; Following stays `/feed`. Verified in-browser. — **CC**
 - [ ] **L8 (remainder) — scanned-product organisation** beyond add-to-list (keep-for-later, etc.; needs
       schema; rides with P3/the port) **+ name the saved-lists library** (shelf/pantry/library) — Jitain. — **CC**
-- [ ] **L5a/b — Identity**: `baloo.life/@username` URL + username change with permanent redirect — **CC**
+- [x] **L5a/b — Identity** ✅ shipped: `baloo.life/@username` URL + username change with permanent redirect — **CC**
 - [x] **L7 — Region prioritisation** ✅ shipped: retailer→region map (`lib/config.ts`/`retailers.ts`),
       availability math (`lib/region.ts`), `getListsRetailers` + `withRegionAvailability`, the "Shopping
       in US/UK" toggle (SSR, default geo), and a neutral `ListCard` availability line. No migration;
@@ -166,15 +165,15 @@ curator anonymised (rec) or delete · who owns privacy policy + terms.
 **Shipped:** ✅ **P1** (offers table, `analysis_status`, pg_trgm) · ✅ **P2** (pipeline lib, background
 analyse engine, identity short-circuit, offers RLS, and the `maxTokens` prod-bug fix)
 
-- [ ] **P3 — Two-mode add-product** *(next up; the P2 engine is ready to call)* — **CC**
+- [~] **P3 — Two-mode add-product** *(add-any-product and async add shipped in PR #6; sub-items below not re-checked)* — **CC**
   - [ ] Catalogue search in the list-builder: **own products first**, recents shown before typing
   - [ ] Detect a pasted URL → **"Analyse & add"** → background via `runAnalysisForProduct()` in `after()`
   - [ ] Migration: `list_items` allows **unresolved items** (nullable `product_id` + `free_text` + resolved flag)
   - [ ] "Unresolved — no analysis" row state + a visible "add link" affordance
   - [ ] Status surfacing: `pending → analysing → done | failed` (Supabase Realtime, fallback poll) + retry
-- [ ] **P4 — "Also available at A, B, C"** *(pure frontend — `getOffersForProduct` already exists)* — **CC**
-  - [ ] Product page + list rows: "scanned from X · also at A, B, C"
-- [ ] **P5 — Quick-view** *(needs the design pick)* — **CC**
+- [x] **P4 — "Also available at A, B, C"** ✅ shipped on the product page (PR #9); list rows not re-checked — **CC**
+  - [~] Product page + list rows: "scanned from X · also at A, B, C"
+- [x] **P5 — Quick-view** ✅ shipped (PRs #13, #14) — **CC**
   - [ ] One `<IngredientAnalysis productId>` in two containers: full page + drawer (desktop) / sheet (mobile)
   - [ ] Close returns to the exact scroll position; loading / analysing / failed states
 - [ ] **P6 — Open Food Facts enrichment layer** *(gated on J's legal posture)* — **CC**
@@ -185,10 +184,10 @@ analyse engine, identity short-circuit, offers RLS, and the `maxTokens` prod-bug
   - [ ] Align main nav → **Discover · My Lists · @username**
   - [ ] Decide exposure of the already-built Feed / Comments / Moderation (recommend: keep, de-emphasise) — **J**
   - [ ] Update `CLAUDE.md` to the reconciled rules
-- [ ] **P8 — One-click social share** *(self-contained; pull early if distribution matters)* — **CC**
-  - [ ] Mobile: `navigator.share({ files: [OG card] })` → OS sheet **with Instagram in it** (~2 taps)
-  - [ ] Desktop: intent URLs — WhatsApp · Telegram · X · Facebook + Copy link + Save image
-  - [ ] Mount on the list page → then product + profile
+- [x] **P8 — One-click social share** ✅ shipped (= L2) — **CC**
+  - [x] Mobile: `navigator.share({ files: [OG card] })` → OS sheet **with Instagram in it** (~2 taps)
+  - [x] Desktop: intent URLs — WhatsApp · Telegram · X · Facebook + Copy link + Save image
+  - [x] Mount on the list page → then product + profile
   - [ ] ⚠️ **Never promise one-tap Instagram Stories on web** — impossible from a browser (see M1)
 
 ## Design (CD + the PART C ritual)
@@ -201,12 +200,11 @@ analyse engine, identity short-circuit, offers RLS, and the `maxTokens` prod-bug
 - [ ] *(Optional)* D-G9 restyle of the moderation surfaces — **CD**
 
 ## Ops / pre-launch
+- [x] **Migration `0020`** applied to the live database, 23 Dec 2026 (closed a self-promotion-to-admin hole)
 - [ ] **Enable Auth leaked-password protection** in the Supabase dashboard *(advisor WARN)* — **M**
 - [ ] *(Low priority)* Move `pg_trgm` out of the `public` schema *(advisor WARN)* — **M**
 - [ ] Verify **Vercel prod env vars**: `DATABASE_URL`, Supabase keys, `ANTHROPIC_API_KEY`, `FIRECRAWL_API_KEY` — **M**
-- [ ] **Upstash REST vars** (`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) — the Vercel Redis
-      integration exposed `REDIS_URL`, which our code doesn't read. The homepage board and the caches
-      stay empty until this is fixed. *Small fix, visible payoff.* — **M**
+- [x] **Upstash REST vars** set and verified live, 22 Dec 2026. Free databases are deleted after 14 idle days. — **M**
 - [ ] Run `npx tsx scripts/make-admin.ts <jitain-handle>` once he has an account — **M**
 - [ ] Decide: promote `/feed` to the **signed-in homepage**? (one-line change) — **J**
 - [ ] Decide: commit or gitignore the untracked `.agents/`, `.claude/skills/`, `skills-lock.json`,
@@ -216,7 +214,7 @@ analyse engine, identity short-circuit, offers RLS, and the `maxTokens` prod-bug
 - [ ] Confirm **analysis stays normalised** (shared `what_it_is` cache) rather than a JSONB blob — *recommended; he can veto*
 - [ ] Confirm the **OFF stance**: on-demand + walled-off now; **legal advice before any B2B/paid use**
 - [ ] Confirm **no pricing in v1**, with the plumbing ready for a future affiliate layer (visible disclosure)
-- [ ] **Legal review of the OFF (ODbL) licence** before OFF data touches anything sold — **J**
+- [ ] **Legal review of the OFF (ODbL) licence** (attribution is live; share-alike is the open part) before OFF data touches anything sold — **J**
 
 ## Backlog (recorded, not scheduled)
 - [ ] **M1 — True one-tap "Share list to Instagram Stories"** → **mobile app only** (Meta Sharing-to-Stories

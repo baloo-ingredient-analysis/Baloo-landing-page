@@ -21,3 +21,10 @@ docs/WEB_MOBILE_CONVERGENCE.md
 
 # generated benchmark artifact (scripts/export-golden-set.ts)
 off-golden-set.json
+
+# OFF data-dump candidates (scripts/off-dump-extract.ts) — regenerable from the dump, never committed
+data/
+
+# Per-machine agent/editor config (local paths, MCP endpoints) — not shared across the team
+.codex/
+.mcp.json

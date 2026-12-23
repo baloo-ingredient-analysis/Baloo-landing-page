@@ -87,10 +87,12 @@ export async function importOffMapped(dbi: Db, off: OffProduct): Promise<ImportR
     brand: off.brand,
     barcode: off.barcode,
     retailer: null, // not a store-sourced product
+    imageUrl: off.imageUrl, // OFF packshot (image_front_url) → products.image_url; feeds share-card heroes
     ingredients: analysis.ingredients,
     product_summary: analysis.product_summary ?? null,
     nutrition: off.nutrition ?? undefined,
     countries: off.countries, // OFF sales markets → the ES/UK gate in search
+    source: "open_food_facts", // provenance; also what triggers the licence credit on the product page
   });
   if (!persisted) return { ok: false, reason: "analyse_failed" };
 

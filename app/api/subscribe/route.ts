@@ -1,22 +1,27 @@
 import { NextResponse } from "next/server";
+import { checkLimit, clientIp, tooMany } from "@/lib/ratelimit";
 
-// Email capture. POSTs the address to Loops if LOOPS_API_KEY is set; otherwise logs it
-// and still returns success so the UI flow ("You're on the list.") never blocks.
+// Email capture. POSTs the address to Loops if LOOPS_API_KEY is set; otherwise drops it
+// with a warning and still returns success so the UI flow ("You're on the list.") never blocks.
 export async function POST(req: Request) {
-  let email: string;
+  const rl = await checkLimit("subscribe", clientIp(req));
+  if (!rl.ok) return tooMany(rl.reset);
+
+  let email: unknown;
   try {
     ({ email } = await req.json());
   } catch {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
-  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+  if (typeof email !== "string" || email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     return NextResponse.json({ error: "invalid_email" }, { status: 400 });
   }
 
   const apiKey = process.env.LOOPS_API_KEY;
   if (!apiKey) {
-    console.log("[subscribe] no LOOPS_API_KEY set; captured email:", email);
+    // Never log the address itself: logs are not a place for personal data.
+    console.warn("[subscribe] LOOPS_API_KEY is not set; the address was NOT stored");
     return NextResponse.json({ ok: true });
   }
 

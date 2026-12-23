@@ -7,6 +7,141 @@
 
 ## Beta hardening track (shipped to `main`, newest first)
 
+### 22 Dec 2026 — project review (`chore/project-review`)
+Full findings, measurements and next ideas: [`PROJECT_REVIEW_2026-12.md`](PROJECT_REVIEW_2026-12.md).
+- **Database access closed (migration `0020`).** Any signed-in user could set `is_admin` on their own profile
+  through Supabase's REST API. The public roles now have no privileges on our tables. Also ten
+  indexes. Applied to the live database on 23 Dec 2026, and `npm run db:migrate` works again (SSL, unrecorded `0018`/`0019`).
+- **Analysis streams card by card again.** First content after 0.8 s instead of 42.5 s (one product measured). The API
+  was holding the whole ingredient list back; `/api/analyze` now sends the fine-grained streaming header.
+- **Signed extraction.** `/api/extract` signs what it read and `/api/analyze` rejects anything else, so nobody can
+  write invented labels to the catalog.
+- **Other security fixes:** JSON-LD escaping, safe redirect after sign-in, private-list comments, takedowns that
+  stick, nutrition-context cache key, more rate limits, no emails in logs, no `unsafe-eval` in production.
+- **Fixes:** replies survive the deletion of the parent's author, the list editor reports failed saves, malformed
+  ids no longer cause a 500, a failed re-analysis keeps the good one, `%` and `_` are literal in search.
+- **Speed:** one shared `/api/me` read, Supabase and Sentry loaded on demand, parallel search queries, no
+  embeddings in result rows, functions in London (`vercel.json`).
+- **Open Food Facts credit** on product pages, and OFF imports tagged `open_food_facts`.
+- **Database tests** run our real migrations on an in-memory Postgres (`lib/db/testDb.ts`).
+- Security updates within current majors; unused components and queries removed.
+
+### 22 Dec 2026 — live search repair
+- **OFF search fields.** OFF renamed `brands_tags`/`countries_tags` to `brands`/`countries` on its search
+  service, so our brand search and ES/UK filter failed silently with HTTP 400. Both work again, the brand
+  search covers the spellings OFF files a brand under, brands no longer display as `xx:Tesco`, and a
+  rejected OFF query is now logged. "casa tarradellas" went from 1 OFF result to 6, "pesto" from 6 to 12.
+- **Redis fails fast.** One shared client in `lib/redis.ts` with one retry and a 1s limit. The SDK default
+  cost about 4.5s per call when the database was unreachable, and search makes three calls.
+
+### Session 18–19 Dec 2026 — catalog seeding + Mercadona source — PR #47 (merged 22 Dec, `322c362`)
+- **Why:** search tested badly on a call ("pesto" → ~2 results, no ingredients) — the catalog was nearly
+  empty, so cold queries fell back to live OFF. Fix = fill the catalog WIDER; the full-ingredient gate
+  stays untouched (never surface a product without a complete list).
+- **Live-OFF search polish.** OFF result cards now show an ingredient preview + a "From Open Food Facts ·
+  tap to add" label; the live OFF call is cached (`lib/cache.ts` `cacheGetJson/SetJson`); "OFF
+  unreachable" is distinguished from "no results" through `/api/search` into the Discover + list-editor UIs.
+- **Seed widened 18 → 149** curated ES/UK products (`scripts/seed-off.ts`). Real run: imported 45, reused
+  17, not found 87 (~42% OFF yield — OFF lacks complete lists for most ES own-brands).
+- **New Mercadona (Hacendado) source** — `lib/mercadona.ts` (client+mapper), `lib/mercadonaImport.ts`,
+  `scripts/seed-mercadona.ts` (`npm run db:seed-mercadona`, dry-run default), `lib/mercadona.test.ts` (6
+  passing). Mercadona's open API gives clean brand + EAN + label-order ingredients + 3600px photos; the
+  EAN means a Mercadona import merges onto an existing OFF row. **30 Hacendado products imported to the
+  live catalog** (M0 legal call: Miquel said "risk it"). Verified on the running app — product pages
+  render the full ES→EN breakdown; "vinagre" returns 11 catalog products.
+- **Provenance field** — `source?` threaded through `ingestAnalysis`; `ProductSource` gained `'mercadona'`
+  (text column, no migration). Mercadona rows are tagged, so the set is removable if the legal call
+  reverses. (OFF imports still tag `user_scan` — a one-line follow-up now the param exists.)
+- **OFF nutrition backfill (22 Dec)** — `scripts/enrich-off-nutrition.ts` (`npm run db:enrich-off-nutrition`,
+  dry-run default, `--limit`, `--run`). Fills the nutrition panel on any barcoded catalog row that lacks one by
+  re-fetching OFF by barcode (Mercadona imports land ingredients+EAN but no numeric panel). Never overwrites an
+  existing panel; no Claude spend (values verbatim, rule B1). New query `getProductsMissingNutrition` +
+  `insertNutritionIfMissing`. Chosen over Alcampo/Bonpreu (Ocado), which were DROPPED as a source: the Ocado API
+  is WAF-blocked to server-side requests (403, browser-session-only) and those own-brand chains don't carry
+  Hacendado, so they could never fill the gap anyway. Ran on the live catalog: 36 missing-panel rows → 8 panels
+  written. Flag form: `npm run db:enrich-off-nutrition --run --limit=50` (no `-- `, values with `=`) — npm drops
+  `-- --flag` on PowerShell, so all 3 new scripts also read `npm_config_*`.
+- **OFF data-dump seeding path (21 Dec)** — the real fix for the ~42% name-resolution yield. Two free,
+  offline steps that reuse the existing gated import unchanged: `scripts/off-dump-extract.ts`
+  (`npm run db:off-dump-extract`) streams the nightly gzipped JSONL dump and writes ES/UK +
+  complete-ingredient + EAN + usable-name candidates to `data/off-candidates.jsonl` (no DB/Claude/API);
+  `scripts/seed-off-dump.ts` (`npm run db:seed-off-dump`) runs `importOffMapped` over them (dry-run
+  default, `--limit`, paced, re-run-safe). Shared `isUsableOffName` (discontinued/"undefined" filter)
+  now backs BOTH the live search gate and the dump extract. Dump rows carry no `image_front_url`, so the
+  extract rebuilds the 400px front packshot URL from the nested `images` (`front_<lang>.<rev>`).
+  Verified: typecheck clean, 14/14 `lib/openfoodfacts` tests pass, synthetic-dump smoke test keeps the
+  right rows and drops foreign/short-EAN/undefined/discontinued. Not yet run against the real dump.
+
+### Session 2 Nov 2026 — share-card quality pass + a real font bug — `fix/bgremove-removebg`
+- **Found + fixed: list cards never loaded their fonts in the Node runtime.** `cardFonts.ts` (and the
+  backdrop loader) used `fetch(new URL('./asset', import.meta.url))`, which throws in Node, so every list
+  share card silently fell back to the flat `igCard` — the editorial and designed cards were not rendering
+  in the running app. Both loaders now read from disk. **Confirmed on Vercel:** `main` returns HTTP 500 on
+  `/api/share/list/[slug]`; the branch's preview returns 200 and renders both card types. Merging fixes all
+  list share cards in production (no `outputFileTracingIncludes` needed).
+- **Compositor is a bonus, designed card is the default.** A real OFF photo composited poorly (low-res,
+  cropped shelf snapshot), so the gate was tightened: only a confident, complete `studio_3d` packshot
+  (conf ≥ 0.75) composites; flat/cropped/cluttered/low-res fall to the always-clean designed card. The
+  classifier prompt was hardened to reject cropped/cluttered/low-res shots.
+- **Full-res OFF source** — `fullResOffImageUrl()` pulls OFF's `…full.jpg` instead of the `…400.jpg`
+  thumbnail before bg-removal, so cutouts aren't upscaled from a thumbnail; a resolution floor
+  (`MIN_CUTOUT_DIM` 500px) drops anything still too small; `db:heroes --ids` re-renders specific products.
+
+### Session 28 Oct 2026 — hybrid compositor verified end-to-end — `fix/bgremove-removebg`
+- **Compositor runs for real.** First full end-to-end hero: a real Coca-Cola Energy cutout (packaging
+  intact) → remove.bg → cream-marble backdrop → stored at `lists.hero_url`. remove.bg is ~8s and **free**
+  for OFF packshots (≤0.25MP → 0 credits charged).
+- **Four `db:heroes` script-path bugs fixed** (only bite outside the Next.js runtime): backdrop read from
+  disk on a `file:` URL (`loadBackdrop`); `lib/db/index.ts` forces `ssl:'require'` for Supabase hosts (no
+  longer depends on `?sslmode=require` in the URL, which local resets drop); abort timeouts on remove.bg
+  (60s) and Claude vision grading (30s); `process.exit(0)` so a finished run doesn't hang on the open pool.
+- **Supabase key-rotation gotcha documented.** Keys were rotated via the Vercel integration → legacy
+  anon/`service_role` JWTs disabled; a stale `eyJ…` service_role key fails Storage uploads with `signature
+  verification failed`. Local fix: use the new `sb_secret_…` key. (Details in `SHARE_CARDS.md`.)
+
+### Session 23–27 Oct 2026 — share cards, accuracy ladder, continuity — `fix/instagram-share-desktop-v9vkps`
+Full checklist (what + how) in [`SESSION_SUMMARY_2026-10_SHARE_CARDS.md`](SESSION_SUMMARY_2026-10_SHARE_CARDS.md). Headlines:
+- **Accuracy ladder shipped** — a Claude-vision **packshot quality detector** + a tested `planHero` ladder
+  (**author cover → real clean packshot → designed no-photo card → brand**) gate what reaches the image
+  model, so a credit is only spent on a genuinely clean photo and a messy-packshot list keeps an accurate
+  card. The hybrid composites the **real** OFF cutout on a generated backdrop — never AI-invented packaging.
+- **Full format set** — editorial card, designed no-photo card, ingredient-first product card, and all
+  three ratios (feed 4:5 · story 9:16 · unfurl 1.91:1); author cover wins over a generated hero.
+- **Video validated** — card → **first-frame image-to-video** (Higgsfield) keeps text crisp, ~20 credits/5s.
+- **Hybrid compositor automated (28 Oct)** — `lib/sharecard/composite.ts` (sharp) places the REAL product
+  cutouts (`bgRemove.ts`) on a shipped cream backdrop with contact shadows; it's now the primary hero
+  renderer (generative off unless `HERO_GENERATIVE=1`), so packaging is never AI-redrawn. Detector widened
+  to composite clean flat fronts too. (One open item: live-verify the Higgsfield bg-removal REST endpoint.)
+- **Hardened** — reviewed ~4,900 lines, fixed 3 real bugs; typecheck + 142 tests green.
+- **Continuity** — `SESSION_CONTEXT.md` (durable memory, pointed to from `CLAUDE.md`) + a standing
+  "update docs before wrapping up" rule, after Notion memory turned out empty and at its free-block limit.
+
+### Social share cards — real product heroes — `fix/instagram-share-desktop-v9vkps`
+The groundwork for share cards that carry a real, presented product photo (the Jetain mockups), built in
+slices. See [`SHARE_CARDS.md`](SHARE_CARDS.md).
+- **Slice 1 — packshot ingestion:** `products.image_url` was defined but never populated (all 35 catalog
+  products had a null packshot). Threaded `imageUrl` through every ingest path (`lib/ingest.ts`,
+  `lib/offImport.ts`, the v1 mobile contract), added best-effort OFF backfill by barcode, and stopped a
+  later imageless scan from wiping a good packshot (COALESCE). Backfilled the 27 existing barcoded
+  products from OFF (the 8 barcode-less rows need the mobile engine's capture).
+- **Slice 2 — hero storage + engine:** `products.hero_url` / `lists.hero_url` (migration `0019`);
+  `lib/sharecard/` (pure, tested prompt builder + DB helpers) and `scripts/generate-heroes.ts`
+  (`npm run db:heroes`) — an offline, cached "generate once" job with an injected image provider.
+  Proven against Higgsfield `marketing_studio_image` (~2 credits / ~30s per render; cleans messy OFF
+  shop-shelf photos into a studio still life).
+- **Slice 3 — compose:** the portrait IG card (`lib/igCard.tsx`) shows the generated hero in its top band
+  when `hero_url` is set, else the flat card. The full 3-format editorial card (Chromium) is the planned V2.
+- **Slice 4 — packshot quality detector + fallback ladder:** the hybrid hero (real product cutout on a
+  generated backdrop, so packaging text is never AI-invented — Jitain's accuracy rule) only works from a
+  clean 3D packshot, and ~half the OFF catalogue is messy (flat label scans, serving-suggestion shots).
+  `lib/sharecard/packshotQuality.ts` grades each packshot with one Claude vision call
+  (`studio_3d`/`flat_scan`/`lifestyle`/`unusable`) and a pure, tested `planHero` ladder picks the
+  strategy (`hybrid` → `flat` → `brand`). Wired as the gate (`classifyAndPlanHero`) in both share routes
+  and the offline job: only a clean-3D (`hybrid`) plan reaches the image model, so messy-packshot lists
+  keep their faithful flat/brand card and no credit is wasted. Optional-infra + best-effort; `--dry-run`
+  stays zero-spend. The automatic hybrid *compositor* is the next slice (prototyped by hand this round,
+  validated across varied lists).
+
 ### Two-axis ingredient tags (origin × processed) — `feat/two-axis-tags`
 Resolved the long-pending 2-vs-3 tag decision (team, 16 Oct 2026): the single Natural/Processed badge
 becomes **two independent axes** — `origin` (natural / artificial / unknown) and `processed`

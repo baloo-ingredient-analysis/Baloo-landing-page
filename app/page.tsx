@@ -103,6 +103,8 @@ export default function Home() {
         nutrition: data.nutrition,
         key: data.key,
         url: data.url,
+        imageUrl: data.imageUrl, // scraped packshot (og:image) → persisted as products.image_url
+        token: data.token, // /api/extract's signature; /api/analyze rejects a body without it
       });
     } catch {
       setErrorMsg(friendly);

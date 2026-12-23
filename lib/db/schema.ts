@@ -28,6 +28,7 @@ import {
   vector,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import { getTableColumns } from "drizzle-orm";
 import type { Nutrient } from "../schema";
 
 // ── Stable enums ──────────────────────────────────────────────────────────────────────────────
@@ -47,7 +48,7 @@ export const analysisStatusEnum = pgEnum("analysis_status", [
 ]);
 
 // ── Evolving discriminators (text columns + TS unions) ───────────────────────────────────────
-export type ProductSource = "user_scan" | "open_food_facts" | "go_upc";
+export type ProductSource = "user_scan" | "open_food_facts" | "go_upc" | "mercadona";
 export type VoteTargetType = "list" | "product" | "comment";
 export type ActivityVerb =
   | "created_list"
@@ -78,13 +79,17 @@ export const profiles = pgTable("profiles", {
 // at their profile so `/@oldhandle` permanent-redirects to their current `/@newhandle` — shared links
 // never rot. Keyed by the old handle; all of a user's past handles point at the one profile, so
 // chained renames resolve to the current handle via the profile. Freed if someone later claims it.
-export const handleRedirects = pgTable("handle_redirects", {
-  oldHandle: text("old_handle").primaryKey(),
-  profileId: uuid("profile_id")
-    .notNull()
-    .references(() => profiles.id, { onDelete: "cascade" }),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const handleRedirects = pgTable(
+  "handle_redirects",
+  {
+    oldHandle: text("old_handle").primaryKey(),
+    profileId: uuid("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("handle_redirects_profile_idx").on(t.profileId)],
+);
 
 // ── Catalog (canonical products + versioned analysis) ────────────────────────────────────────
 export const products = pgTable(
@@ -100,6 +105,12 @@ export const products = pgTable(
     retailer: text("retailer"),
     barcode: text("barcode"),
     imageUrl: text("image_url"),
+    // Generated share-card hero: a presented, on-brand product scene rendered from imageUrl (see
+    // lib/sharecard). Cached here so a share is instant and the card is identical every time; null
+    // until generated. Optional-infra: no generator configured → stays null, the card falls back to
+    // imageUrl (or the flat card).
+    heroUrl: text("hero_url"),
+    heroGeneratedAt: timestamp("hero_generated_at", { withTimezone: true }),
     source: text("source").$type<ProductSource>().notNull().default("user_scan"),
     // Analysis lifecycle (Order P1). Default 'done': every existing row reached the catalog via a
     // completed ingest. P2's background job flips new-to-Baloo products pending→analysing→done.
@@ -119,6 +130,7 @@ export const products = pgTable(
   },
   (t) => [
     index("products_barcode_idx").on(t.barcode),
+    index("products_created_by_idx").on(t.createdBy),
     // HNSW + cosine distance for fast nearest-neighbour against the query embedding.
     index("products_embedding_idx").using("hnsw", t.embedding.op("vector_cosine_ops")),
   ],
@@ -231,6 +243,10 @@ export const lists = pgTable(
     description: text("description"),
     isPublic: boolean("is_public").notNull().default(false),
     coverUrl: text("cover_url"),
+    // Generated share-card hero for the list (a composite scene of its top products). Distinct from the
+    // user-set coverUrl above; cached, null until generated. Same optional-infra rule as products.heroUrl.
+    heroUrl: text("hero_url"),
+    heroGeneratedAt: timestamp("hero_generated_at", { withTimezone: true }),
     // AEO + discovery (tags track): a FEW controlled tags for navigation/filtering, and a short
     // human-readable, synonym-rich discovery description for the page + search + answer engines. Both
     // auto-generated from title+description+products on update/publish. Optional-infra: null until
@@ -308,7 +324,10 @@ export const follows = pgTable(
       .references(() => profiles.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.followerId, t.followingId] })],
+  (t) => [
+    primaryKey({ columns: [t.followerId, t.followingId] }),
+    index("follows_following_idx").on(t.followingId), // "who follows me"; the PK only serves the other side
+  ],
 );
 
 export const saves = pgTable(
@@ -322,7 +341,10 @@ export const saves = pgTable(
       .references(() => lists.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.listId] })],
+  (t) => [
+    primaryKey({ columns: [t.userId, t.listId] }),
+    index("saves_list_idx").on(t.listId),
+  ],
 );
 
 // The Pantry (Order PP1): a private collection of SAVED PRODUCTS — distinct from `saves` above, which
@@ -340,7 +362,10 @@ export const productSaves = pgTable(
       .references(() => products.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.productId] })],
+  (t) => [
+    primaryKey({ columns: [t.userId, t.productId] }),
+    index("product_saves_product_idx").on(t.productId),
+  ],
 );
 
 export const votes = pgTable(
@@ -355,7 +380,10 @@ export const votes = pgTable(
     value: integer("value").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("votes_user_target_uq").on(t.userId, t.targetType, t.targetId)],
+  (t) => [
+    uniqueIndex("votes_user_target_uq").on(t.userId, t.targetType, t.targetId),
+    index("votes_target_idx").on(t.targetType, t.targetId), // every like/upvote count reads by target
+  ],
 );
 
 export const comments = pgTable(
@@ -382,7 +410,12 @@ export const comments = pgTable(
     hiddenBy: text("hidden_by").$type<"author" | "moderator">(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("comments_product_idx").on(t.productId), index("comments_list_idx").on(t.listId)],
+  (t) => [
+    index("comments_product_idx").on(t.productId),
+    index("comments_list_idx").on(t.listId),
+    index("comments_parent_idx").on(t.parentId),
+    index("comments_user_idx").on(t.userId),
+  ],
 );
 
 // The event log: powers the home feed (G6) and the graduated "on Baloo right now" board.
@@ -408,27 +441,43 @@ export const activity = pgTable(
 );
 
 // ── Trust & safety ────────────────────────────────────────────────────────────────────────────
-export const reports = pgTable("reports", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  reporterId: uuid("reporter_id")
-    .notNull()
-    .references(() => profiles.id, { onDelete: "cascade" }),
-  targetType: text("target_type").$type<ReportTargetType>().notNull(),
-  targetId: uuid("target_id").notNull(),
-  reason: text("reason").notNull(),
-  status: text("status").$type<ReportStatus>().notNull().default("open"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const reports = pgTable(
+  "reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    reporterId: uuid("reporter_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    targetType: text("target_type").$type<ReportTargetType>().notNull(),
+    targetId: uuid("target_id").notNull(),
+    reason: text("reason").notNull(),
+    status: text("status").$type<ReportStatus>().notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("reports_reporter_idx").on(t.reporterId),
+    index("reports_target_idx").on(t.targetType, t.targetId),
+  ],
+);
 
 // Row types for consumers (G2–G9 build against these, never raw SQL).
 export type Profile = typeof profiles.$inferSelect;
-export type Product = typeof products.$inferSelect;
+//
+// Product and List leave out `embedding` on purpose: it is ~19 KB of numbers per row that no page or
+// API reads. Select `productColumns` / `listColumns` instead of the bare table, or every search and
+// card grid drags those vectors out of Postgres (and, for client components, into the browser).
+const { embedding: _productEmbedding, ...productCols } = getTableColumns(products);
+const { embedding: _listEmbedding, ...listCols } = getTableColumns(lists);
+export const productColumns = productCols;
+export const listColumns = listCols;
+
+export type Product = Omit<typeof products.$inferSelect, "embedding">;
 export type NewProduct = typeof products.$inferInsert;
 export type IngredientProfile = typeof ingredientProfiles.$inferSelect;
 export type IngredientProfileItem = typeof ingredientProfileItems.$inferSelect;
 export type Ingredient = typeof ingredients.$inferSelect;
 export type NutritionRow = typeof nutrition.$inferSelect;
-export type List = typeof lists.$inferSelect;
+export type List = Omit<typeof lists.$inferSelect, "embedding">;
 export type ListItem = typeof listItems.$inferSelect;
 export type ListPendingItem = typeof listPendingItems.$inferSelect;
 export type ProductSave = typeof productSaves.$inferSelect;

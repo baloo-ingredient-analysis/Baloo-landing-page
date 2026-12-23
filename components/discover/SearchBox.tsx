@@ -17,7 +17,15 @@ import { QuickView } from "@/components/product/QuickView";
 type Hit = {
   products: { id: string; name: string; brand: string | null; slug: string; rank?: number }[];
   lists: { id: string; slug: string; title: string; itemCount: number; ownerHandle: string | null }[];
-  off: { barcode: string; name: string; brand: string | null; quantity: string | null; rank?: number }[];
+  off: {
+    barcode: string;
+    name: string;
+    brand: string | null;
+    quantity: string | null;
+    ingredientsPreview?: string | null;
+    rank?: number;
+  }[];
+  offError?: boolean; // the live OFF call was unreachable (timeout/error), not merely empty
 };
 
 type Filter = "all" | "products" | "lists";
@@ -86,7 +94,7 @@ export function SearchBox({ basePath = "/discover" }: { basePath?: string } = {}
         const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
         setHits(await res.json());
       } catch {
-        setHits({ products: [], lists: [], off: [] });
+        setHits({ products: [], lists: [], off: [], offError: true });
       }
       setSearched(true);
       setLoading(false);
@@ -110,10 +118,10 @@ export function SearchBox({ basePath = "/discover" }: { basePath?: string } = {}
   const productItems = hits
     ? [
         ...hits.products.map((p) => ({
-          type: "catalog" as const, key: p.id, name: p.name, brand: p.brand, slug: p.slug, quantity: null as string | null, barcode: "", rank: p.rank ?? 0,
+          type: "catalog" as const, key: p.id, name: p.name, brand: p.brand, slug: p.slug, quantity: null as string | null, barcode: "", preview: null as string | null, rank: p.rank ?? 0,
         })),
         ...hits.off.map((c) => ({
-          type: "off" as const, key: c.barcode, name: c.name, brand: c.brand, slug: "", quantity: c.quantity, barcode: c.barcode, rank: c.rank ?? Number.MAX_SAFE_INTEGER,
+          type: "off" as const, key: c.barcode, name: c.name, brand: c.brand, slug: "", quantity: c.quantity, barcode: c.barcode, preview: c.ingredientsPreview ?? null, rank: c.rank ?? Number.MAX_SAFE_INTEGER,
         })),
       ].sort((a, b) => a.rank - b.rank)
     : [];
@@ -227,11 +235,14 @@ export function SearchBox({ basePath = "/discover" }: { basePath?: string } = {}
                     <ProductRow key={it.key} slug={it.slug} name={it.name} brand={it.brand} onQuickView={setQuickSlug} />
                   ) : (
                     // From Open Food Facts — tapping analyses it, then opens (same list, no separate step).
+                    // The meta line names the source so the tap-to-analyse behaviour isn't a surprise, and
+                    // the preview shows its (already-complete) ingredient list so the row isn't bare.
                     <ProductRow
                       key={it.key}
                       name={it.name}
                       brand={it.brand}
-                      meta={[it.brand, it.quantity].filter(Boolean).join(" · ") || undefined}
+                      meta={t.search.offSource}
+                      preview={it.preview}
                       onClick={() => analyseCandidate(it.barcode, it.name)}
                     />
                   ),
@@ -251,6 +262,11 @@ export function SearchBox({ basePath = "/discover" }: { basePath?: string } = {}
                   {offErr}
                 </p>
               )}
+              {/* Catalog returned something but the live OFF pass was down — say so, so a thin page
+                  doesn't read as "that's all there is". */}
+              {hits?.offError && (
+                <p className="mt-2 text-xs text-muted">{t.search.offUnreachable}</p>
+              )}
             </>
           )}
         </div>
@@ -259,7 +275,10 @@ export function SearchBox({ basePath = "/discover" }: { basePath?: string } = {}
       {!analyzing && empty && (
         <div className="mt-5 max-w-[640px] animate-fade-in rounded-2xl border border-line bg-paper p-5 shadow-card">
           <p className="text-sm text-ink">{t.search.emptyTitle.replace("{q}", q.trim())}</p>
-          <p className="mt-1 text-sm text-muted">{t.search.emptyBody}</p>
+          {/* OFF down → it's a reachability problem, not a genuine "nothing found"; offer a retry. */}
+          <p className="mt-1 text-sm text-muted">
+            {hits?.offError ? t.search.offUnreachable : t.search.emptyBody}
+          </p>
         </div>
       )}
 

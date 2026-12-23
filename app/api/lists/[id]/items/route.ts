@@ -12,7 +12,9 @@ import {
   reorderListItems,
   setListItemNote,
 } from "@/lib/db/queries/lists";
+import { getProductById } from "@/lib/db/queries/products";
 import { recordActivity } from "@/lib/db/queries/activity";
+import { cleanText, isUuid, MAX_TEXT } from "@/lib/validate";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -54,18 +56,24 @@ export async function POST(req: Request, { params }: Params) {
 
   // Pending (analyse-and-add) path: an OFF pick still being analysed. Persist a placeholder so the
   // analysis survives a reload; the editor attaches the real product (a normal add) once it resolves.
-  if (!body.productId && body.barcode && body.name) {
+  const barcode = cleanText(body.barcode, MAX_TEXT.barcode);
+  const name = cleanText(body.name, MAX_TEXT.productName);
+  if (!body.productId && barcode && name) {
     const pending = await addPendingItem(g.dbi, g.listId, {
-      barcode: body.barcode,
-      name: body.name,
-      brand: body.brand?.trim() || null,
+      barcode,
+      name,
+      brand: cleanText(body.brand, MAX_TEXT.brand),
     });
     return NextResponse.json({ pending });
   }
 
   if (!body.productId) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  if (!(await getProductById(g.dbi, body.productId))) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
 
-  const item = await addListItem(g.dbi, g.listId, body.productId, body.note?.trim() || undefined);
+  const note = cleanText(body.note, MAX_TEXT.itemNote) ?? undefined;
+  const item = await addListItem(g.dbi, g.listId, body.productId, note);
   await recordActivity(g.dbi, {
     actorId: g.user.id,
     verb: "added_item",
@@ -81,7 +89,7 @@ export async function DELETE(req: Request, { params }: Params) {
   const g = await guard(params);
   if ("error" in g) return g.error;
   const productId = new URL(req.url).searchParams.get("productId");
-  if (!productId) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  if (!isUuid(productId)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
   await removeListItem(g.dbi, g.listId, productId);
   return NextResponse.json({ ok: true });
 }
@@ -96,8 +104,8 @@ export async function PATCH(req: Request, { params }: Params) {
   } catch {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
-  if (!body.productId) return NextResponse.json({ error: "bad_request" }, { status: 400 });
-  await setListItemNote(g.dbi, g.listId, body.productId, body.note?.trim() || null);
+  if (!isUuid(body.productId)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  await setListItemNote(g.dbi, g.listId, body.productId, cleanText(body.note, MAX_TEXT.itemNote));
   return NextResponse.json({ ok: true });
 }
 
@@ -111,7 +119,8 @@ export async function PUT(req: Request, { params }: Params) {
   } catch {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
-  if (!Array.isArray(body.order)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  if (!Array.isArray(body.order) || body.order.length > MAX_ITEMS_PER_LIST || !body.order.every(isUuid))
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
   await reorderListItems(g.dbi, g.listId, body.order);
   return NextResponse.json({ ok: true });
 }

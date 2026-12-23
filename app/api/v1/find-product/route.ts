@@ -23,7 +23,7 @@ type Body = { url?: string; query?: string; analyse?: boolean };
 const MAX_CANDIDATES = 3;
 
 const FRIENDLY_NOT_FOUND =
-  "We couldn't read that product. Try a direct product link from Whole Foods, Ocado, Tesco, Target, or Kroger.";
+  "We couldn't read that product. Some store pages block automated reading, or don't list ingredients. Try a different product, or a link from another store.";
 
 function bad(message: string) {
   return NextResponse.json({ error: "bad_request", message }, { status: 400 });

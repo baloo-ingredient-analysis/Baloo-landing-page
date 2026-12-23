@@ -14,6 +14,7 @@ type SearchHit = {
   brand: string | null;
   slug: string;
   barcode: string;
+  preview?: string | null; // OFF ingredient preview, so an analyse-on-add row isn't a bare name
 };
 // An OFF pick being analysed in the background. It shows in the list right away as a placeholder
 // ("Analysing…") and either resolves into a real Item or flips to "failed" (retry/dismiss) — the
@@ -28,7 +29,7 @@ type Initial = {
   items: Item[];
   pending: Pending[];
 };
-type Save = "idle" | "saving" | "saved";
+type Save = "idle" | "saving" | "saved" | "error";
 
 // The list editor (Order G4). Autosaves every change to the API; the item order/notes/metadata
 // all persist as you go. Reorder is drag-and-drop with keyboard ↑/↓ for accessibility.
@@ -43,26 +44,42 @@ export function ListEditor({ initial }: { initial: Initial }) {
   const [searched, setSearched] = useState(false);
   const [pending, setPending] = useState<Pending[]>(initial.pending); // OFF picks analysing (persisted)
   const [save, setSave] = useState<Save>("idle");
+  const [saveError, setSaveError] = useState("");
   const [recents, setRecents] = useState<SearchHit[]>([]); // owner's recently-added products (pre-typing)
   const [recentsOpen, setRecentsOpen] = useState(false); // the "Recently added" strip is collapsed by default
   const dragFrom = useRef<number | null>(null);
 
   const flashSaved = useCallback(() => {
     setSave("saved");
-    setTimeout(() => setSave("idle"), 1400);
+    setTimeout(() => setSave((s) => (s === "saved" ? "idle" : s)), 1400);
   }, []);
 
-  const patchList = useCallback(
-    async (patch: Record<string, unknown>) => {
+  // Every autosave goes through here, so the status line tells the truth: "Saved" only when the server
+  // said so, and the reason (or a retry hint) when it didn't.
+  const persist = useCallback(
+    async (url: string, init: RequestInit): Promise<boolean> => {
       setSave("saving");
-      await fetch(`/api/lists/${listId}`, {
+      const res = await fetch(url, init).catch(() => null);
+      if (res?.ok) {
+        flashSaved();
+        return true;
+      }
+      const data = await res?.json().catch(() => null);
+      setSaveError(data?.message ?? "Couldn't save. Check your connection and try again.");
+      setSave("error");
+      return false;
+    },
+    [flashSaved],
+  );
+
+  const patchList = useCallback(
+    (patch: Record<string, unknown>) =>
+      persist(`/api/lists/${listId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
-      }).catch(() => {});
-      flashSaved();
-    },
-    [listId, flashSaved],
+      }),
+    [listId, persist],
   );
 
   // Debounced product search.
@@ -86,8 +103,8 @@ export function ListEditor({ initial }: { initial: Initial }) {
         );
         const off: SearchHit[] = (data.off ?? [])
           .filter((c: { barcode?: string }) => !!c.barcode) // analyse-and-add needs a barcode
-          .map((c: { barcode: string; name: string; brand: string | null }) => ({
-            kind: "off" as const, id: "", name: c.name, brand: c.brand, slug: "", barcode: c.barcode,
+          .map((c: { barcode: string; name: string; brand: string | null; ingredientsPreview?: string | null }) => ({
+            kind: "off" as const, id: "", name: c.name, brand: c.brand, slug: "", barcode: c.barcode, preview: c.ingredientsPreview ?? null,
           }));
         setResults([...cat, ...off]); // catalog first — instant adds ahead of analyse-on-add
       } catch {
@@ -122,13 +139,12 @@ export function ListEditor({ initial }: { initial: Initial }) {
     setItems((prev) => [...prev, { productId: hit.id, name: hit.name, brand: hit.brand, slug: hit.slug, note: "" }]);
     setQ("");
     setResults([]);
-    setSave("saving");
-    await fetch(`/api/lists/${listId}/items`, {
+    const saved = await persist(`/api/lists/${listId}/items`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ productId: hit.id }),
-    }).catch(() => {});
-    flashSaved();
+    });
+    if (!saved) setItems((prev) => prev.filter((i) => i.productId !== hit.id)); // it isn't in the list
   }
 
   // Persist a pending row's state server-side so an in-flight (or failed) analysis survives a reload.
@@ -241,30 +257,24 @@ export function ListEditor({ initial }: { initial: Initial }) {
 
   async function removeProduct(productId: string) {
     setItems((prev) => prev.filter((i) => i.productId !== productId));
-    setSave("saving");
-    await fetch(`/api/lists/${listId}/items?productId=${productId}`, { method: "DELETE" }).catch(() => {});
-    flashSaved();
+    await persist(`/api/lists/${listId}/items?productId=${productId}`, { method: "DELETE" });
   }
 
   async function saveNote(productId: string, note: string) {
-    setSave("saving");
-    await fetch(`/api/lists/${listId}/items`, {
+    await persist(`/api/lists/${listId}/items`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ productId, note }),
-    }).catch(() => {});
-    flashSaved();
+    });
   }
 
   async function persistOrder(next: Item[]) {
     setItems(next);
-    setSave("saving");
-    await fetch(`/api/lists/${listId}/items`, {
+    await persist(`/api/lists/${listId}/items`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ order: next.map((i) => i.productId) }),
-    }).catch(() => {});
-    flashSaved();
+    });
   }
 
   function move(from: number, to: number) {
@@ -314,15 +324,18 @@ export function ListEditor({ initial }: { initial: Initial }) {
             type="checkbox"
             checked={isPublic}
             onChange={(e) => {
-              setIsPublic(e.target.checked);
-              patchList({ isPublic: e.target.checked });
+              const next = e.target.checked;
+              setIsPublic(next);
+              void patchList({ isPublic: next }).then((ok) => {
+                if (!ok) setIsPublic(!next);
+              });
             }}
             className="h-4 w-4 accent-natural"
           />
           {isPublic ? "Public — anyone with the link" : "Make public to share"}
         </label>
         <span className="text-xs text-muted" aria-live="polite">
-          {save === "saving" ? "Saving…" : save === "saved" ? "Saved" : ""}
+          {save === "saving" ? "Saving…" : save === "saved" ? "Saved" : save === "error" ? saveError : ""}
         </span>
       </div>
 
@@ -359,7 +372,10 @@ export function ListEditor({ initial }: { initial: Initial }) {
                       >
                         <span className="min-w-0">
                           <span className="block truncate text-sm text-ink">{hit.name}</span>
-                          {hit.brand && <span className="text-xs uppercase tracking-[0.08em] text-muted">{hit.brand}</span>}
+                          {hit.brand && <span className="block text-xs uppercase tracking-[0.08em] text-muted">{hit.brand}</span>}
+                          {hit.preview && (
+                            <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted/80">{hit.preview}</span>
+                          )}
                         </span>
                         <span className="shrink-0 text-xs text-muted">{label}</span>
                       </button>

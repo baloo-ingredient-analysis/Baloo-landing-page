@@ -4,7 +4,7 @@
 
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Db } from "../index";
-import { activity, listItems, lists, products, profiles } from "../schema";
+import { activity, listColumns, listItems, lists, productColumns, products, profiles } from "../schema";
 import { getFollowingIds } from "./follows";
 
 export type FeedActor = { handle: string; displayName: string };
@@ -59,7 +59,7 @@ export async function getFeed(
   // Hydrate referenced lists + products in two bulk lookups; both remaining verbs reference a list.
   const listIds = [...new Set(rows.map((r) => r.act.objectId))];
   const listRows = listIds.length
-    ? await dbi.select().from(lists).where(inArray(lists.id, listIds))
+    ? await dbi.select(listColumns).from(lists).where(inArray(lists.id, listIds))
     : [];
   const listMap = new Map(listRows.map((l) => [l.id, l]));
 
@@ -67,7 +67,7 @@ export async function getFeed(
     ...new Set(rows.map((r) => r.act.meta?.productId).filter((x): x is string => !!x)),
   ];
   const productRows = productIds.length
-    ? await dbi.select().from(products).where(inArray(products.id, productIds))
+    ? await dbi.select(productColumns).from(products).where(inArray(products.id, productIds))
     : [];
   const productMap = new Map(productRows.map((p) => [p.id, p]));
 

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -6,6 +7,7 @@ import { getProductForPage } from "@/lib/db/queries/products";
 import { getOffersForProduct } from "@/lib/db/queries/offers";
 import { ResultsView } from "@/components/ResultsView";
 import { Availability } from "@/components/product/Availability";
+import { DataSource } from "@/components/product/DataSource";
 import { SiteHeader } from "@/components/SiteHeader";
 import { AddToList } from "@/components/lists/AddToList";
 import { ShareButton } from "@/components/lists/ShareButton";
@@ -17,7 +19,7 @@ import { getPublicListsFeaturingProduct } from "@/lib/db/queries/lists";
 import { getThread } from "@/lib/db/queries/comments";
 import { isProductSaved } from "@/lib/db/queries/pantry";
 import { storedIngredients } from "@/lib/analysis/stored";
-import { absoluteUrl, breadcrumbJsonLd, productJsonLd } from "@/lib/seo";
+import { absoluteUrl, breadcrumbJsonLd, jsonLdHtml, productJsonLd } from "@/lib/seo";
 import { localeAlternates } from "@/lib/i18n/metadata";
 import type { Ingredient, Nutrition } from "@/lib/schema";
 
@@ -27,10 +29,11 @@ import type { Ingredient, Nutrition } from "@/lib/schema";
 
 type Params = { params: Promise<{ slug: string }> };
 
-async function load(slug: string) {
+// cache(): generateMetadata and the page share ONE read per request instead of each running it.
+const load = cache(async (slug: string) => {
   const dbi = db();
   return dbi ? getProductForPage(dbi, slug) : null;
-}
+});
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
@@ -116,10 +119,10 @@ export default async function ProductPage({ params }: Params) {
 
   return (
     <div className="relative flex min-h-screen flex-col">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdHtml(jsonLd) }} />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb) }}
+        dangerouslySetInnerHTML={{ __html: jsonLdHtml(breadcrumb) }}
       />
       <SiteHeader />
       <main className="mx-auto flex w-full max-w-tool flex-1 flex-col px-5 pt-8">
@@ -151,6 +154,12 @@ export default async function ProductPage({ params }: Params) {
               We haven&apos;t broken this one down yet — its ingredient explanation is on the way.
             </p>
           </section>
+        )}
+
+        {/* Rows imported before `source` was recorded are still recognisable by their photo's host. */}
+        {(data.product.source === "open_food_facts" ||
+          data.product.imageUrl?.includes("openfoodfacts.org")) && (
+          <DataSource barcode={data.product.barcode} />
         )}
 
         {/* On these lists — the public lists that include this product (products↔lists loop). Crawlable

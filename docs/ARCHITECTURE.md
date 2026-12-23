@@ -55,7 +55,12 @@ the catalog write runs inside `after()` the whole analysis is silently lost. Bot
 background paths set this explicitly. **Don't remove it.**
 
 **Failure contract:** every failure shows **one** friendly message, never a raw error —
-> "We couldn't read that page. Try a direct product link from Whole Foods, Ocado, Tesco, Target, or Kroger."
+> "We couldn't read that page. Some store pages block automated reading, or don't list ingredients — try a
+> different product, or a link from another store."
+
+**Signed extraction:** the label data passes through the browser between the two steps, so `/api/extract` returns
+an HMAC `token` over it (`lib/extractionToken.ts`, keyed from `ANTHROPIC_API_KEY`, valid 1 h) and `/api/analyze`
+answers 403 when the data was changed or never came from us. Otherwise anyone could write to the catalog.
 
 ### Two-layer cache
 
@@ -202,6 +207,17 @@ no match; `npm run db:seed-off` bulk-imports popular products. Optional-infra: O
 just serves the existing catalog. ODbL (attribution; legal sign-off before paid/B2B use). Depth in
 `docs/OFF_CATALOG.md`.
 
+**Mercadona (Hacendado) source:** `lib/mercadona.ts` + `lib/mercadonaImport.ts` add a second catalog
+source for the Spanish own-brand products OFF is thin on. Mercadona's open product API gives a clean
+brand, the EAN (our `canonical_key`, so a Mercadona import MERGES onto any existing OFF row rather than
+duplicating it), complete label-order ingredients, and high-res photos; the same `analyseIngredients` +
+`ingestAnalysis` path runs (scrape+extract skipped). `npm run db:seed-mercadona` walks the category tree
+and imports Hacendado products (dry-run default; `--run` gated on the Order M0 legal decision). New rows
+carry `source = 'mercadona'` — a provenance field now threaded through `ingestAnalysis` (defaulting to
+`user_scan`; kept unchanged on a merge onto an existing row) — so the set stays identifiable and
+removable. No numeric nutrition panel (pair with OFF by barcode). Survey of the other ES chains and why
+Mercadona is the fit (it is the only one exposing EAN + ingredients openly) in `docs/MERCADONA_SOURCE_PLAN.md`.
+
 **Search-quality layer (`feat/off-compare`):** `/api/search` merges the catalog (`searchAll`) with live
 OFF candidates and applies one set of general, brand-agnostic filters (all in `lib/canonical.ts`
 `productDedupKey` + the route):
@@ -223,6 +239,15 @@ OFF candidates and applies one set of general, brand-agnostic filters (all in `l
 
 ## 5. Auth & authorization
 
+**The database is closed to browsers** (migration `0020`). Supabase exposes every `public` table over REST to
+anyone holding the public key; the `anon` and `authenticated` roles have no privileges there, and new tables
+inherit that. The browser client is for auth only. RLS stays on as a second barrier. If a client ever needs direct
+access, grant the exact columns and verbs. `lib/db/access.test.ts` fails if this is undone.
+
+**Visibility:** any route that takes a list or comment id from the client resolves it with `getListForViewer` or
+`canSeeComment`, so a private list behaves as if it did not exist. A list a moderator took down (an `actioned`
+report) cannot be published again until a moderator releases it (`unhide`).
+
 **Provider: Supabase Auth (GoTrue)** — a managed third-party service. We never store or hash
 passwords. Clients: `lib/supabase/client.ts` (browser) + `lib/supabase/server.ts` (SSR cookies via
 `@supabase/ssr`). Methods shipped: email+password (with confirmation), Google OAuth, and anonymous
@@ -238,13 +263,13 @@ sign-in (401) or upgrade (403). Because server Drizzle bypasses RLS, these code 
 are the real enforcement.
 
 **Rate limiting** (Order S1, `lib/ratelimit.ts`): sliding-window limits on the paid routes —
-extract/analyze/nutrition-context by IP, explain/products-analyze by user — returning a friendly 429.
-Optional-infra (fail-open without Upstash), so **inert until `UPSTASH_REDIS_REST_URL/TOKEN` are set**.
+extract/analyze/nutrition-context, search, subscribe and the `/compare` tools by IP, explain/products-analyze by
+user — returning a friendly 429.
+Optional-infra: fail-open without Upstash. Active in production since 22 Dec 2026.
 
 **Security headers** (Order S5, `next.config.mjs` `headers()`, all routes): HSTS · X-Frame-Options
-DENY · X-Content-Type-Options nosniff · Referrer-Policy · Permissions-Policy are **enforcing**; CSP
-ships **report-only** (`connect-src` carries the Supabase origin from env). Report-only is currently
-clean (no violations), so flipping to enforcing later is low-risk.
+DENY · X-Content-Type-Options nosniff · Referrer-Policy · Permissions-Policy · CSP, all **enforcing**
+(`connect-src` carries the Supabase origin from env; `'unsafe-eval'` only in development).
 
 **Profile visibility** (Order L5c): a profile is public only once it has ≥1 public list. `/u/[handle]`
 `notFound()`s for non-owners of a 0-public-list profile and its metadata goes generic; owners always
@@ -252,8 +277,7 @@ see their own (with a "publish to go public" nudge). Discovery surfaces already 
 returns no profiles; `getSuggestedCurators` inner-joins public lists).
 
 > **Still planned (S-series, `Baloo_Launch_Plan.md`):** captcha/Turnstile (deferred — Cloudflare +
-> Supabase setup), write volume caps (S4), security headers + WAF (S5), monitoring (S6), account
-> deletion + unsubscribe (S7).
+> Supabase setup), write volume caps (S4), WAF (S5), Sentry DSN (S6), unsubscribe (S7).
 
 ---
 
@@ -285,13 +309,19 @@ lib/
   firecrawl.ts   REST scrape                        cache.ts / hash.ts   L1 Redis
   nutrition.ts   all nutrition maths               profile.ts           UK reference intakes
   stats.ts       fire-and-forget scan logging (homepage board)          config.ts  model + limits
+  validate.ts    isUuid / cleanText + text caps      extractionToken.ts   signed extract → analyse hand-off
   region.ts      retailer→region availability math (Order L7) — Discover soft-ranks by "% you can buy"
-drizzle/         0000–0013 migrations + 0001_rls.sql (RLS policies)
+drizzle/         0000–0020 migrations (0001 = RLS policies, 0020 = no public access)
 scripts/         seed-dev.ts · check-db.ts · make-admin.ts
 docs/            ARCHITECTURE.md (this) · CHANGELOG.md · templates/ · archive/
 ```
 
-**Conventions:** one query file per table group in `lib/db/queries/`; every mutating API route opens
+**Database tests:** `lib/db/testDb.ts` applies the real migrations to an in-memory Postgres (PGlite) with
+Supabase's roles recreated, so queries and access rules are tested with no server and no secrets.
+
+**Region:** functions run in London (`vercel.json`, `lhr1`), the same city as the database. Keep them together.
+
+**Conventions:** select `productColumns` / `listColumns`, never the bare table (it carries the embedding); one query file per table group in `lib/db/queries/`; every mutating API route opens
 with a `requireUser()`/`requireAdmin()` gate; fire-and-forget side effects (scan logging, catalog
 ingest) run in `after()` and never block or break the user flow; new external services follow the
 optional-infra rule (guard on the env var, no-op when absent).

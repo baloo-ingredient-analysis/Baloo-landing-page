@@ -2,10 +2,12 @@ import { NextResponse, after } from "next/server";
 import { requireUser, requireVerifiedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { deleteList, generateAndStoreListMeta, getListById, updateList } from "@/lib/db/queries/lists";
+import { isListTakenDown } from "@/lib/db/queries/reports";
+import { cleanText, MAX_TEXT } from "@/lib/validate";
 
 type Params = { params: Promise<{ id: string }> };
 
-// PATCH list fields (title/description/isPublic/coverUrl). DELETE the list.
+// PATCH list fields (title/description/isPublic). DELETE the list.
 export async function PATCH(req: Request, { params }: Params) {
   const gate = await requireVerifiedUser();
   if ("error" in gate) return gate.error;
@@ -17,7 +19,7 @@ export async function PATCH(req: Request, { params }: Params) {
   if (!list) return NextResponse.json({ error: "not_found" }, { status: 404 });
   if (list.ownerId !== gate.user.id) return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
-  let body: { title?: string; description?: string | null; isPublic?: boolean; coverUrl?: string | null };
+  let body: { title?: string; description?: string | null; isPublic?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -25,10 +27,21 @@ export async function PATCH(req: Request, { params }: Params) {
   }
 
   const patch: Record<string, unknown> = {};
-  if (typeof body.title === "string") patch.title = body.title.trim().slice(0, 120) || list.title;
-  if (body.description !== undefined) patch.description = body.description?.trim() || null;
+  if (typeof body.title === "string") patch.title = cleanText(body.title, 120) ?? list.title;
+  if (body.description !== undefined)
+    patch.description = cleanText(body.description, MAX_TEXT.listDescription);
   if (typeof body.isPublic === "boolean") patch.isPublic = body.isPublic;
-  if (body.coverUrl !== undefined) patch.coverUrl = body.coverUrl;
+
+  // A list a moderator unpublished stays down until a moderator releases it.
+  if (patch.isPublic === true && !list.isPublic && (await isListTakenDown(dbi, id))) {
+    return NextResponse.json(
+      {
+        error: "taken_down",
+        message: "This list was unpublished after a report, so it can't be made public again.",
+      },
+      { status: 403 },
+    );
+  }
 
   const updated = await updateList(dbi, id, patch);
   // Regenerate tags + discovery in the background when the meaningful signal changed (edit or publish).

@@ -3,10 +3,9 @@ import { requireVerifiedUser } from "@/lib/auth";
 import { checkLimit, tooMany } from "@/lib/ratelimit";
 import { db } from "@/lib/db";
 import { createReport } from "@/lib/db/queries/reports";
-import { getListById } from "@/lib/db/queries/lists";
+import { getListForViewer } from "@/lib/db/queries/lists";
+import { canSeeComment } from "@/lib/db/queries/comments";
 import type { ReportTargetType } from "@/lib/db/schema";
-import { comments } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
 
 const REPORTABLE: ReportTargetType[] = ["comment", "list"];
 const REASONS = new Set(["spam", "abuse", "off_topic", "other"]);
@@ -33,15 +32,11 @@ export async function POST(req: Request) {
   }
 
   // The target must exist (and, for lists, be reachable — no reporting things you can't see).
-  if (targetType === "list") {
-    const list = await getListById(dbi, body.targetId);
-    if (!list || (!list.isPublic && list.ownerId !== gate.user.id)) {
-      return NextResponse.json({ error: "not_found" }, { status: 404 });
-    }
-  } else {
-    const [c] = await dbi.select({ id: comments.id }).from(comments).where(eq(comments.id, body.targetId)).limit(1);
-    if (!c) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  }
+  const visible =
+    targetType === "list"
+      ? !!(await getListForViewer(dbi, body.targetId, gate.user.id))
+      : await canSeeComment(dbi, body.targetId, gate.user.id);
+  if (!visible) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
   await createReport(dbi, {
     reporterId: gate.user.id,

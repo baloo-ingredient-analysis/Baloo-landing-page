@@ -46,12 +46,16 @@ export async function runAnalysisForProduct(
   if (!target) return { status: "failed", reason: "no_offer_url" };
   const { url } = target;
 
+  // If a re-run of a finished product fails, its stored analysis is still good: go back to 'done'
+  // rather than reporting a working product as failed.
+  const onFailure: AnalysisStatus = product.analysisStatus === "done" ? "done" : "failed";
+
   await setAnalysisStatus(dbi, productId, "analysing");
 
   try {
     const extraction = await scrapeAndExtract(url);
     if (!extraction) {
-      await setAnalysisStatus(dbi, productId, "failed");
+      await setAnalysisStatus(dbi, productId, onFailure);
       return { status: "failed", reason: "scrape_or_extract_failed" };
     }
 
@@ -74,7 +78,7 @@ export async function runAnalysisForProduct(
     });
 
     if (!ingested) {
-      await setAnalysisStatus(dbi, productId, "failed");
+      await setAnalysisStatus(dbi, productId, onFailure);
       return { status: "failed", reason: "ingest_failed" };
     }
 
@@ -89,7 +93,7 @@ export async function runAnalysisForProduct(
     return { status: "done" };
   } catch (err) {
     console.error("runAnalysisForProduct error:", err);
-    await setAnalysisStatus(dbi, productId, "failed");
+    await setAnalysisStatus(dbi, productId, onFailure);
     return { status: "failed", reason: "pipeline_error" };
   }
 }

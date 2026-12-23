@@ -11,10 +11,12 @@ import {
   ingredients as ingredientsTable,
   nutrition as nutritionTable,
   products as productsTable,
+  type ProductSource,
 } from "./db/schema";
 import { upsertProductByCanonicalKey } from "./db/queries/products";
 import { upsertOffer } from "./db/queries/offers";
 import { canonicalKey, ingredientKey, productSlug } from "./canonical";
+import { getOffImageByBarcode } from "./openfoodfacts";
 import { embedText, productEmbeddingText } from "./embeddings";
 import type { Ingredient, Nutrition } from "./schema";
 import { deriveTag } from "./schema";
@@ -28,12 +30,19 @@ export type IngestInput = {
   // converge on ONE row — but only when the identity actually matches.
   brand?: string | null;
   barcode?: string | null;
+  // Product packshot (OFF image_front_url, or a mobile-engine capture). Persisted so the product page
+  // and share cards can show it — and so the share-card hero can be generated from it. Best-effort:
+  // null when a source has no image; a null never overwrites a packshot we already hold (see upsert).
+  imageUrl?: string | null;
   ingredients: Ingredient[];
   product_summary?: string | null;
   nutrition?: Nutrition | null;
   // Sales markets (OFF countries_tags, humanised). Drives the ES/UK market gate in search. OFF-sourced
   // products carry it; the paste/retailer flows leave it null (unknown → never hidden).
   countries?: string[] | null;
+  // Provenance of a NEW catalog row ("first imported through"). Defaults to user_scan (the paste flow).
+  // On a merge onto an existing row the stored source is kept (see upsert), so this only tags first sight.
+  source?: ProductSource;
 };
 
 export async function ingestAnalysis(
@@ -50,6 +59,19 @@ export async function ingestAnalysis(
     });
     const slug = productSlug(input.product_name, key);
 
+    // Packshot: use the image the source gave us; otherwise, when we have a barcode, backfill it from
+    // Open Food Facts (best-effort, never fatal). We already run inside after(), so this lookup is off
+    // the user's path — and it gives barcoded products (mobile scans, pasted links OFF knows) a hero
+    // source even when the originating flow carried no image.
+    let imageUrl = input.imageUrl ?? null;
+    if (!imageUrl && input.barcode) {
+      try {
+        imageUrl = await getOffImageByBarcode(input.barcode);
+      } catch {
+        /* best-effort: a missing packshot never blocks ingest */
+      }
+    }
+
     // Dedup: converge on one row per canonical_key (descriptive fields refresh on re-scan).
     const product = await upsertProductByCanonicalKey(dbi, {
       canonicalKey: key,
@@ -58,8 +80,9 @@ export async function ingestAnalysis(
       brand: input.brand ?? null,
       barcode: input.barcode ?? null,
       retailer: input.retailer ?? null,
+      imageUrl,
       countries: input.countries ?? null,
-      source: "user_scan",
+      source: input.source ?? "user_scan",
     });
 
     // Record this retailer's listing as an offer (Order P1). A second retailer scanning the same
@@ -68,12 +91,6 @@ export async function ingestAnalysis(
     if (input.retailer) {
       await upsertOffer(dbi, { productId: product.id, retailer: input.retailer, url: input.url });
     }
-
-    // The canonical analysis is by definition complete once we ingest it.
-    await dbi
-      .update(productsTable)
-      .set({ analysisStatus: "done", analysedAt: sql`now()` })
-      .where(eq(productsTable.id, product.id));
 
     // Fill the product-INDEPENDENT ingredient cache once (what_it_is reused across products).
     await cacheIngredients(dbi, input.ingredients);
@@ -126,6 +143,13 @@ export async function ingestAnalysis(
           .onConflictDoNothing();
       }
     }
+
+    // Mark it done only now, with the profile stored: `done` is what lets the extract short-circuit and
+    // the sitemap trust this product, so it must never point at a product with no ingredients.
+    await dbi
+      .update(productsTable)
+      .set({ analysisStatus: "done", analysedAt: sql`now()` })
+      .where(eq(productsTable.id, product.id));
 
     // Semantic-search embedding (SS1). Best-effort: null without OPENAI_API_KEY and it swallows its
     // own errors, so it never affects the catalog write. Recomputed on re-ingest to stay fresh.
