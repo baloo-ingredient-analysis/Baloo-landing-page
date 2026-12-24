@@ -255,17 +255,35 @@ The axes are independent. Extra virgin olive oil is `natural` and `yes`. Sucralo
 | Red 40 | `artificial` | `yes` | `artificial` |
 | sucralose | `artificial` | `yes` | `artificial` |
 
-`source_id` on this response is the list being shown: `off`, `llm` (a photo read), `user_submitted`, or `go_upc`. Each source keeps its own latest list. The shown list is that one list. Lines are not mixed, and a line does not carry its own source.
+`source_id` on this response is the list being shown: `off`, `llm` (a photo read), `user_submitted`, `go_upc`, or `partner` (sent by the website). Each source keeps its own latest list. The shown list is that one list. Lines are not mixed, and a line does not carry its own source.
 
 `canonical_name` is the ingredient with qualifiers and geographic origin removed. `original_name` is the pack text. `attributes` are qualifiers such as `organic` or `extra_virgin`. `origin` is the country when the pack states one (`Colombia`, `Italy`), otherwise null. "Italian extra virgin olive oil" is canonical `olive oil`, attribute `extra_virgin`, origin `Italy`, original name `Italian extra virgin olive oil`. A place word that is the food itself stays in the name (`brazil nuts`, `french fries`). An Open Food Facts taxonomy id selects the ingredient when it agrees with the pack. Attributes and origin are stripped before that comparison, so `en:olive-oil` still matches “Italian extra virgin olive oil”. The id is refused only when both names contain a known food word and those words differ, such as salt against `en:sugar`. A translation or an unknown word keeps the id. A refused id is returned as `refused_off_tag` on that line and is not written onto the ingredient. Names already stored in the catalog are not rewritten until that product's list is read again.
 
 `percent_basis` is `product` or `parent` only when the source establishes the denominator: a percent inside an explicit breakdown is `parent`, and a percent on a child in that source's own tree stays `parent`. A percent with no established basis is returned with `percent_basis: null`. Do not render that as “of the product” or “of the ingredient above”. `percent_note` is set only for a stated percent above 100.
 
+`percent_of_product` is our calculation, not a printed figure: the share of the whole product. Strawberries at 32.8% of a sauce that is 13% of an ice cream give `percent: 32.8`, `percent_basis: "parent"` and `percent_of_product: 4.26`. It is `null` when any percent needed is missing, estimated, above 100 or has no established basis. Show it as calculated, next to the printed `percent`.
+
+`allergens` keeps what the pack says apart from the ingredient list:
+
+```json
+"allergens": {
+  "contains": ["milk"],
+  "may_contain": ["soybeans"],
+  "sources": [
+    { "source_id": "partner", "contains": ["milk"], "may_contain": ["soybeans"], "statements": ["Trazas de soja"] }
+  ]
+}
+```
+
+- Codes are the 14 EU allergens: `gluten`, `crustaceans`, `eggs`, `fish`, `peanuts`, `soybeans`, `milk`, `nuts`, `celery`, `mustard`, `sesame`, `sulphites`, `lupin`, `molluscs`.
+- `contains` and `may_contain` at the top join every source: one source naming an allergen is enough. `sources` shows who said what. `statements` holds the source's own words or tags.
+- `allergens: null` means no source told us. An empty or missing entry never means the product is free of that allergen, so do not show it as “free from”. The codes are read from text automatically: always point people to the pack.
+
 `product_summary` is one neutral sentence about the whole formulation. It is cached. A normal explain call (`skip_explanations: false`) writes it when it is missing. `skip_explanations: true` returns the cache only.
 
 `pending_explanations` is `true` while some line still has no `general_explanation` or `product_context`. Those lines are `null` in that response, and calling again fills only what is missing. The first call for a product generates the text and is slow, later calls read the cache. To show a page quickly, call once with `skip_explanations: true` for the list and nutrition, then call again without it for the text.
 
-`nutrition` is the stored panel for this product, or `null` when we have no panel. Values follow `amount_basis`: `100g` (usual), `100ml`, or `serving`. Older rows were stored per 100 g. `preparation` is `"prepared"` when the source only gives figures for the product made up, such as cocoa powder mixed with milk, and `basis_label` then says “as prepared”. Otherwise it is `null`. Do not show prepared figures as the figures of the powder. `salt_g` is the UK label figure, derived as sodium mg ÷ 400 when the panel printed sodium.
+`nutrition` is the stored panel for this product, or `null` when we have no panel. Its `source_id` says where the panel came from, and is `null` for panels saved before we recorded it. A different panel from another source is stored and not shown. Values follow `amount_basis`: `100g` (usual), `100ml`, or `serving`. Older rows were stored per 100 g. `preparation` is `"prepared"` when the source only gives figures for the product made up, such as cocoa powder mixed with milk, and `basis_label` then says “as prepared”. Otherwise it is `null`. Do not show prepared figures as the figures of the powder. `salt_g` is the UK label figure, derived as sodium mg ÷ 400 when the panel printed sodium.
 
 `daily_reference` is the generic UK adult reference intake (the NHS figures used on UK food labels): energy 2000 kcal, fat 70 g, saturates 20 g, carbohydrate 260 g, sugars 90 g, protein 50 g, salt 6 g. Each nutrient includes `percent` of that intake. Fibre is separate: `kind: "recommendation"` against the NHS 30 g a day figure, not a label reference intake. `context` is one neutral sentence stating those shares. It does not say high, low, healthy, or unhealthy, and it is not a traffic-light score. Personal goals and user profiles are not part of this response.
 
@@ -421,7 +439,7 @@ Saves products when you already have the barcode, name and ingredients. They are
 | `products` | yes | 1 to 10 per request |
 | `barcode` | yes | String. EAN, UPC or GTIN with a valid check digit. Codes a shop prints for itself (starting with 2, 02 or 04) are refused |
 | `brand`, `name` | yes | |
-| `ingredients_text` | yes | As printed on the pack, any language. HTML tags, the “Ingredientes:” heading and “Puede contener…” notes are removed |
+| `ingredients_text` | yes | As printed on the pack, any language. HTML tags, `&` and `*` marks, the “Ingredientes:” heading and notes such as “Puede contener…” or “Trazas de…” are removed from the ingredient list. The allergens in the text are kept and come back as `allergens` in `explain-ingredients`, so send the full text. A part with its own list, such as “Salsa de fresa (13%). Ingredientes: …” or “cobertura (52%): …”, becomes a line with its ingredients inside |
 | `category`, `size_value`, `size_unit` | no | Send size value and unit together |
 | `nutrition` | no | `per` is required: `100g`, `100ml` or `serving`. Then `energy_kcal` or `energy_kj`, `fat_g`, `saturated_fat_g`, `carbs_g`, `sugars_g`, `fiber_g`, `protein_g`, `salt_g` or `sodium_mg`. Add `"prepared": true` for figures of the product made up |
 
@@ -438,13 +456,13 @@ There is one result per product, in the order you sent them. The response is `20
 | `status` | Meaning |
 |---|---|
 | `created` | New in the catalogue |
-| `updated` | The barcode was known, and your list or nutrition was saved |
-| `unchanged` | We already have exactly this |
+| `updated` | The barcode was known, and your list, nutrition or allergens were saved |
+| `unchanged` | We already have exactly this, read the same way. If our reading of the text has improved since, sending it again gives `updated` |
 | `invalid` | Not saved. `error` says what to fix |
 | `failed` | Not saved completely. Send the same product again |
 
 - Sending the same product again is safe.
-- `ingredients_shown: false` means the product already shows a list from Open Food Facts, a pack photo or Go-UPC. Your list is stored beside it and does not replace it. The name and brand of a known product are not changed.
+- `ingredients_shown: false` means the product already shows a list from Open Food Facts, a pack photo or Go-UPC. Your list is stored beside it and does not replace it. The name and brand of a known product are not changed, but yours are kept on record.
 - Your nutrition is used when the product shows your list, or has no nutrition yet.
 - No text is generated here. Call `explain-ingredients` with the `variant_id`. For a large import, let it run when someone first opens the product.
 - Your own products also come back in `catalog-changes`.

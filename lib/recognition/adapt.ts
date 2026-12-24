@@ -49,6 +49,14 @@ export function adaptPercent(i: EngineIngredient): string | null {
   return `${i.percent}%`;
 }
 
+// The engine's own arithmetic: 32.8% of a sauce that is 13% of the product = 4.26% of the product. It is not
+// on the label, so it goes in the note and says it is calculated. Only useful for a share of a section;
+// otherwise it repeats the printed figure.
+export function calculatedShareNote(i: EngineIngredient): string | null {
+  if (adaptPercent(i) === null || i.percent_basis !== "parent" || i.percent_of_product == null) return null;
+  return `Calculated, not printed on the label: ${i.percent_of_product}% of the whole product.`;
+}
+
 // ROLE — the engine's role_tags array → our short functional label. "base" → "Base",
 // ["base","thickener"] → "Base / Thickener". Empty → "" (the UI reads role defensively).
 export function adaptRole(tags?: string[]): string {
@@ -82,7 +90,9 @@ function adaptIngredient(i: EngineIngredient, parentName?: string): Ingredient {
     // significance_note is the general "how meaningful is this amount" line; percent_note carries the
     // special cases (e.g. the >100% QUID caption). Show both when present. Without a label figure there is
     // no amount to comment on.
-    percentage_note: percent ? [i.significance_note, i.percent_note].filter(Boolean).join(" ") || null : null,
+    percentage_note: percent
+      ? [calculatedShareNote(i), i.significance_note, i.percent_note].filter(Boolean).join(" ") || null
+      : null,
   };
 }
 

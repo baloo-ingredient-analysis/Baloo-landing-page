@@ -18,6 +18,7 @@ export type EngineIngredient = {
   percent?: number | null;
   percent_type?: "stated" | "estimated" | null;
   percent_basis?: "product" | "parent" | null; // null when the source doesn't establish the basis
+  percent_of_product?: number | null; // calculated share of the whole product, never a printed figure
   percent_note?: string | null; // e.g. the >100% QUID caption
   // Two independent axes: origin (natural ↔ artificial) and processed (yes/no). Null on records not
   // yet re-explained since the engine change — the adapter falls back to `processing_tag` then.

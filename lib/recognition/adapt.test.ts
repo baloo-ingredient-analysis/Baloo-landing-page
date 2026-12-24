@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { adaptAxes, adaptExplain, adaptNutrition, adaptPercent, adaptRole } from "./adapt";
-import type { ExplainResponse } from "./types";
+import type { EngineIngredient, ExplainResponse } from "./types";
 
 // A representative response (shaped like the real explain-ingredients output seen in stress testing).
 const sample: ExplainResponse = {
@@ -138,6 +138,21 @@ describe("sections", () => {
     });
     expect(ingredients.map((i) => i.percentage)).toEqual(["13%", "32.8% of strawberry sauce", "17.5% of the ingredient above"]);
   });
+});
+
+describe("calculated share of the whole product", () => {
+  const note = (i: Partial<EngineIngredient>) =>
+    adaptExplain({ ingredients: [{ canonical_name: "strawberries", percent: 32.8, percent_type: "stated", percent_basis: "parent", percent_of_product: 4.26, ...i }] })
+      .ingredients[0].percentage_note;
+
+  it("is added to the note and says it is calculated", () =>
+    expect(note({ significance_note: "A small part." })).toBe(
+      "Calculated, not printed on the label: 4.26% of the whole product. A small part.",
+    ));
+  it("is left out when the engine can't work it out", () => expect(note({ percent_of_product: null })).toBeNull());
+  it("is left out when the printed figure is already a share of the product", () =>
+    expect(note({ percent_basis: "product", percent_of_product: 32.8 })).toBeNull());
+  it("is left out for an estimate", () => expect(note({ percent_type: "estimated" })).toBeNull());
 });
 
 describe("prepared figures", () => {
