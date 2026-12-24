@@ -7,6 +7,14 @@
 
 ## Beta hardening track (shipped to `main`, newest first)
 
+### 24 Dec 2026 — engine percentages: label figures only (`fix/engine-label-percent-only`)
+- Checked 40 varied Open Food Facts products through Igor's engine. 38 were found, all fully explained, but 432 of the
+  480 percentages were estimates, some impossible. The web now shows only the figures printed on the label.
+- When a figure is a share of a section ("32.8% of strawberry sauce"), the ingredient's details also give the engine's
+  calculated share of the whole product (4.26%), marked as calculated.
+- `PARTNER_RECOGNITION_API.md` updated to Igor's 24 Dec version. Its `allergens` field is not used on the web yet.
+- Waiting on Igor: ingredient names replaced by codes ("e101i" for riboflavin), and package text read as ingredients.
+
 ### 24 Dec 2026 — shared catalogue sync, switched off (`feat/engine-catalog-sync`)
 - **App products can reach web search.** `lib/engineSync.ts` reads Igor's `catalog-changes` into a queue
   (`engine_products`, migration `0021`, **not applied to the live database yet**) and imports each product with its

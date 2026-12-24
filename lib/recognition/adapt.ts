@@ -41,12 +41,20 @@ export function adaptAxes(i: EngineIngredient): { origin: Ingredient["origin"]; 
   return { origin, processed };
 }
 
-// PERCENT — the engine sends a number + percent_type. A stated amount prints as "59%", an estimate as
-// "~59%" (never let an estimate read as a printed pack figure). Null stays null.
+// PERCENT — only what the label prints. The engine also sends `estimated` figures, which come from Open
+// Food Facts' own guesses: 432 of 480 lines in a 40-product check, some of them impossible (95% wheat plus
+// 12.8% barley malt; salt at 0%). Our OFF importer already ignores those guesses, so they stop here too.
 export function adaptPercent(i: EngineIngredient): string | null {
-  if (i.percent === undefined || i.percent === null) return null;
-  const prefix = i.percent_type === "estimated" ? "~" : "";
-  return `${prefix}${i.percent}%`;
+  if (i.percent === undefined || i.percent === null || i.percent_type === "estimated") return null;
+  return `${i.percent}%`;
+}
+
+// The engine's own arithmetic: 32.8% of a sauce that is 13% of the product = 4.26% of the product. It is not
+// on the label, so it goes in the note and says it is calculated. Only useful for a share of a section;
+// otherwise it repeats the printed figure.
+export function calculatedShareNote(i: EngineIngredient): string | null {
+  if (adaptPercent(i) === null || i.percent_basis !== "parent" || i.percent_of_product == null) return null;
+  return `Calculated, not printed on the label: ${i.percent_of_product}% of the whole product.`;
 }
 
 // ROLE — the engine's role_tags array → our short functional label. "base" → "Base",
@@ -80,8 +88,11 @@ function adaptIngredient(i: EngineIngredient, parentName?: string): Ingredient {
     why_its_here: i.product_context ?? "",
     percentage,
     // significance_note is the general "how meaningful is this amount" line; percent_note carries the
-    // special cases (e.g. the >100% QUID caption). Show both when present.
-    percentage_note: [i.significance_note, i.percent_note].filter(Boolean).join(" ") || null,
+    // special cases (e.g. the >100% QUID caption). Show both when present. Without a label figure there is
+    // no amount to comment on.
+    percentage_note: percent
+      ? [calculatedShareNote(i), i.significance_note, i.percent_note].filter(Boolean).join(" ") || null
+      : null,
   };
 }
 

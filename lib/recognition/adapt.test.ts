@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { adaptAxes, adaptExplain, adaptNutrition, adaptPercent, adaptRole } from "./adapt";
-import type { ExplainResponse } from "./types";
+import type { EngineIngredient, ExplainResponse } from "./types";
 
 // A representative response (shaped like the real explain-ingredients output seen in stress testing).
 const sample: ExplainResponse = {
@@ -76,6 +76,15 @@ describe("adaptExplain", () => {
   });
 });
 
+describe("estimated amounts", () => {
+  it("drops the comment along with the figure", () => {
+    const [out] = adaptExplain({
+      ingredients: [{ canonical_name: "salt", percent: 0, percent_type: "estimated", significance_note: "A tiny amount." }],
+    }).ingredients;
+    expect([out.percentage, out.percentage_note]).toEqual([null, null]);
+  });
+});
+
 describe("adaptAxes (two independent axes, with legacy fallback)", () => {
   const axes = (i: Partial<Parameters<typeof adaptAxes>[0]>) => adaptAxes({ canonical_name: "x", ...i });
 
@@ -95,7 +104,8 @@ describe("adaptAxes (two independent axes, with legacy fallback)", () => {
 
 describe("adaptPercent", () => {
   it("stated → N%", () => expect(adaptPercent({ canonical_name: "x", percent: 59, percent_type: "stated" })).toBe("59%"));
-  it("estimated → ~N%", () => expect(adaptPercent({ canonical_name: "x", percent: 16.17, percent_type: "estimated" })).toBe("~16.17%"));
+  it("an estimate is not a label figure → null", () =>
+    expect(adaptPercent({ canonical_name: "x", percent: 16.17, percent_type: "estimated" })).toBeNull());
   it("null percent → null", () => expect(adaptPercent({ canonical_name: "x", percent: null })).toBeNull());
   it("missing percent → null", () => expect(adaptPercent({ canonical_name: "x" })).toBeNull());
 });
@@ -128,6 +138,21 @@ describe("sections", () => {
     });
     expect(ingredients.map((i) => i.percentage)).toEqual(["13%", "32.8% of strawberry sauce", "17.5% of the ingredient above"]);
   });
+});
+
+describe("calculated share of the whole product", () => {
+  const note = (i: Partial<EngineIngredient>) =>
+    adaptExplain({ ingredients: [{ canonical_name: "strawberries", percent: 32.8, percent_type: "stated", percent_basis: "parent", percent_of_product: 4.26, ...i }] })
+      .ingredients[0].percentage_note;
+
+  it("is added to the note and says it is calculated", () =>
+    expect(note({ significance_note: "A small part." })).toBe(
+      "Calculated, not printed on the label: 4.26% of the whole product. A small part.",
+    ));
+  it("is left out when the engine can't work it out", () => expect(note({ percent_of_product: null })).toBeNull());
+  it("is left out when the printed figure is already a share of the product", () =>
+    expect(note({ percent_basis: "product", percent_of_product: 32.8 })).toBeNull());
+  it("is left out for an estimate", () => expect(note({ percent_type: "estimated" })).toBeNull());
 });
 
 describe("prepared figures", () => {
