@@ -7,6 +7,20 @@
 
 ## Beta hardening track (shipped to `main`, newest first)
 
+### 24 Dec 2026 — shared catalogue sync, switched off (`feat/engine-catalog-sync`)
+- **App products can reach web search.** `lib/engineSync.ts` reads Igor's `catalog-changes` into a queue
+  (`engine_products`, migration `0021`, **not applied to the live database yet**) and imports each product with its
+  explained list. Runs daily through `/api/cron/engine-sync`, or by hand with `npm run engine:sync` (dry run by default).
+  Off until `ENGINE_SYNC=1` and `CRON_SECRET` are set.
+- **Rules:** products the web already analysed are linked, not overwritten. A changed list becomes a new version. A
+  product the engine deletes or merges keeps its web page. Products without ingredients, sold only outside Spain and
+  the UK, or sent in bulk by us are left out. If Open Food Facts stops answering (its request limit came after about
+  15 products), the run stops and the rest waits in the queue, so no product is saved without its photo and market.
+- **Sending products:** `submitProducts` and `scripts/engine-submit.ts` (dry run by default) for `submit-products`.
+  Nothing in the app calls it. The API has no delete.
+- **Engine client:** one retry on `temporarily_unavailable`, half-written explanations count as a miss, figures for the
+  prepared product are not shown as its own, and a percentage inside a section reads "32.8% of strawberry sauce".
+
 ### 23 Dec 2026 — engine-first barcode import, switched off (PR #42)
 - **Direction (Jitain, 22 Dec):** analysis goes through Igor's engine first. This covers barcode and search-miss
   imports only; the paste flow still uses our own analysis. Nothing changes until `ENGINE_FIRST=1`.

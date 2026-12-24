@@ -84,7 +84,7 @@ root files; blank skeletons to reset or seed new ones are in `docs/templates/`.
 
 ## Data layer (Phase 3 — community platform, Orders G1–G9 + P1–P2)
 - Postgres via Supabase + Drizzle: schema in `lib/db/schema.ts` (source of truth; migrations
-  generated into `drizzle/`, `0000`–`0020`), lazy client in `lib/db/index.ts` — **null when
+  generated into `drizzle/`, `0000`–`0021`), lazy client in `lib/db/index.ts` — **null when
   DATABASE_URL is absent**, the app must keep running without it (same optional-infra rule as Redis).
 - Two invariants: products dedupe on `canonical_key` (barcode, else normalised brand+name+size —
   everyone converges on ONE row per real product), and ingredient `what_it_is` is cached

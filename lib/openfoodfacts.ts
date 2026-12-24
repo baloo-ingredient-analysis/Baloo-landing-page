@@ -225,6 +225,12 @@ export function mapOffProduct(raw: Record<string, unknown>): OffProduct | null {
 // ── Network (optional-infra: null/[] on any failure) ────────────────────────────────────────────
 
 async function offFetch(url: string): Promise<unknown | null> {
+  return (await offRequest(url)).data;
+}
+
+// `answered` separates "OFF doesn't have it" (404) from "OFF didn't answer" (timeout, or its limit on
+// requests per minute). Callers that would store the difference for good need to know which one it was.
+async function offRequest(url: string): Promise<{ data: unknown | null; answered: boolean }> {
   const controller = new AbortController();
   const t = setTimeout(() => controller.abort(), OFF_TIMEOUT_MS);
   try {
@@ -235,11 +241,11 @@ async function offFetch(url: string): Promise<unknown | null> {
     if (!res.ok) {
       // Log it: OFF renamed its search fields once and the resulting 400s went unnoticed.
       console.error(`Open Food Facts returned ${res.status} for ${new URL(url).pathname}`);
-      return null;
+      return { data: null, answered: res.status === 404 };
     }
-    return await res.json();
+    return { data: await res.json(), answered: true };
   } catch {
-    return null;
+    return { data: null, answered: false };
   } finally {
     clearTimeout(t);
   }
@@ -247,13 +253,19 @@ async function offFetch(url: string): Promise<unknown | null> {
 
 /** Look up ONE product by barcode. Null if OFF doesn't have it or the fetch fails. */
 export async function getOffProductByBarcode(barcode: string): Promise<OffProduct | null> {
+  return (await lookupOffProduct(barcode)).product;
+}
+
+/** Same lookup, also saying whether OFF answered at all. */
+export async function lookupOffProduct(
+  barcode: string,
+): Promise<{ product: OffProduct | null; answered: boolean }> {
   const code = barcode.replace(/\D/g, "");
-  if (code.length < 8) return null;
-  const data = (await offFetch(`${OFF_BASE}/api/v2/product/${code}.json?fields=${FIELDS}`)) as
-    | { status?: number; product?: Record<string, unknown> }
-    | null;
-  if (!data || data.status !== 1 || !data.product) return null;
-  return mapOffProduct(data.product);
+  if (code.length < 8) return { product: null, answered: true };
+  const { data, answered } = await offRequest(`${OFF_BASE}/api/v2/product/${code}.json?fields=${FIELDS}`);
+  const body = data as { status?: number; product?: Record<string, unknown> } | null;
+  if (!body || body.status !== 1 || !body.product) return { product: null, answered };
+  return { product: mapOffProduct(body.product), answered };
 }
 
 /** Just the packshot URL for a barcode (image_front_url, else image_url) — fetches only the image

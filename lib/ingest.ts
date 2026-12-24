@@ -117,18 +117,7 @@ export async function ingestAnalysis(
         .returning();
 
       await dbi.insert(ingredientProfileItems).values(
-        input.ingredients.map((ing, i) => ({
-          profileId: profile.id,
-          rank: i + 1, // label order, absolute
-          name: ing.name,
-          percent: ing.percentage ?? null,
-          role: ing.role ?? null,
-          tag: deriveTag(ing), // legacy single tag, derived
-          origin: ing.origin ?? null,
-          processed: ing.processed ?? null,
-          whyItsHere: ing.why_its_here ?? null,
-          percentageNote: ing.percentage_note ?? null,
-        })),
+        profileItemRows(profile.id, input.ingredients),
       );
 
       if (input.nutrition?.nutrients?.length) {
@@ -170,6 +159,60 @@ export async function ingestAnalysis(
     console.error("ingestAnalysis error (ignored):", err);
     return null;
   }
+}
+
+function profileItemRows(profileId: string, list: Ingredient[]) {
+  return list.map((ing, i) => ({
+    profileId,
+    rank: i + 1, // label order, absolute
+    name: ing.name,
+    percent: ing.percentage ?? null,
+    role: ing.role ?? null,
+    tag: deriveTag(ing), // legacy single tag, derived
+    origin: ing.origin ?? null,
+    processed: ing.processed ?? null,
+    whyItsHere: ing.why_its_here ?? null,
+    percentageNote: ing.percentage_note ?? null,
+  }));
+}
+
+/** A product's label changed: store the new analysis as the next version. The old one stays in the
+ *  table, inactive. All or nothing, so the product never loses its active list. Throws on failure. */
+export async function supersedeAnalysis(
+  dbi: Db,
+  productId: string,
+  input: Pick<IngestInput, "ingredients" | "product_summary" | "nutrition">,
+): Promise<void> {
+  if (!input.ingredients.length) throw new Error("supersedeAnalysis: empty ingredient list");
+  await cacheIngredients(dbi, input.ingredients);
+  await dbi.transaction(async (tx) => {
+    const [latest] = await tx
+      .select({ version: sql<number>`coalesce(max(${ingredientProfiles.version}), 0)::int` })
+      .from(ingredientProfiles)
+      .where(eq(ingredientProfiles.productId, productId));
+    await tx
+      .update(ingredientProfiles)
+      .set({ isActive: false })
+      .where(eq(ingredientProfiles.productId, productId));
+    const [profile] = await tx
+      .insert(ingredientProfiles)
+      .values({ productId, version: latest.version + 1, summary: input.product_summary ?? null })
+      .returning();
+    await tx.insert(ingredientProfileItems).values(profileItemRows(profile.id, input.ingredients));
+
+    if (input.nutrition?.nutrients?.length) {
+      const panel = {
+        servingSize: input.nutrition.serving_size ?? null,
+        per: input.nutrition.per ?? "100g",
+        nutrients: input.nutrition.nutrients,
+      };
+      await tx
+        .insert(nutritionTable)
+        .values({ productId, ...panel })
+        .onConflictDoUpdate({ target: nutritionTable.productId, set: panel });
+    }
+    await tx.update(productsTable).set({ analysedAt: sql`now()` }).where(eq(productsTable.id, productId));
+  });
 }
 
 async function cacheIngredients(dbi: Db, list: Ingredient[]): Promise<void> {

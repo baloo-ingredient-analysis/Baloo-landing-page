@@ -9,7 +9,7 @@ import { engineDeadline, explainProduct, findProduct, recognitionEnabled } from 
 import type { ExplainResponse } from "./types";
 
 export type { EngineAnalysis } from "./adapt";
-export { recognitionEnabled, engineFirstEnabled } from "./client";
+export { recognitionEnabled, engineFirstEnabled, engineSyncEnabled } from "./client";
 export { adaptExplain } from "./adapt";
 
 export type EngineResult =
@@ -35,7 +35,8 @@ export async function analyseViaEngine(input: {
   if (find.status === "disambiguation") return { ok: false, reason: "disambiguation" };
 
   const explain = await explainProduct({ variantId: find.variant_id, locale: input.locale ?? "en" }, deadline);
-  if (!explain) return { ok: false, reason: "error" };
+  // Half-written explanations would be stored for good, so they count as a miss.
+  if (!explain || explain.pending_explanations) return { ok: false, reason: "error" };
 
   return { ok: true, analysis: adaptExplain(explain), raw: explain };
 }

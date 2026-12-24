@@ -175,7 +175,14 @@ FKs to `CASCADE`** without re-reading that file.
 | **Moderation** | `reports`, `moderation` |
 | **Identity** | `me`, `profile`, `auth/callback` |
 | **Marketing** | `subscribe` (Loops) |
+| **Scheduled** | `cron/engine-sync` — daily shared-catalogue sync; needs `CRON_SECRET`, does nothing until `ENGINE_SYNC=1` |
 | **Mobile API (v1)** | `v1/ping`, `v1/analyse-ingredients`, `v1/find-product` — service-key gated (`lib/apiAuth`, fail-closed) for the mobile app; contract in `docs/API_CONTRACT_V1.md` |
+
+**Shared catalogue sync:** `lib/engineSync.ts` copies products from Igor's engine (`catalog-changes`) into ours.
+`engine_products` is both the work queue and the link from an engine `variant_id` to our product;
+`engine_sync_state` holds the cursor. Only products the engine wrote (`imported`) are refreshed when its list
+changes, as a new profile version (`supersedeAnalysis` in `lib/ingest.ts`). The contract is in
+`docs/PARTNER_RECOGNITION_API.md`.
 
 **Semantic search (SS):** products carry an `embedding vector(1536)` (OpenAI `text-embedding-3-small`,
 migration 0010, pgvector + HNSW cosine). `/api/search` embeds the query and `searchAll` fuses the
@@ -304,6 +311,7 @@ lib/
   supabase/      client.ts (browser), server.ts (SSR)
   auth.ts        requireUser / requireAdmin gates
   ingest.ts      canonical dedupe + catalog write
+  recognition/   client + adapter for Igor's engine   engineSync.ts   shared catalogue → ours
   canonical.ts   canonical_key normalisation      slug.ts / cover.ts   list slugs + covers
   schema.ts      Zod schemas for extract/analyse   prompts.ts           the nutritionist prompt
   firecrawl.ts   REST scrape                        cache.ts / hash.ts   L1 Redis
@@ -311,7 +319,7 @@ lib/
   stats.ts       fire-and-forget scan logging (homepage board)          config.ts  model + limits
   validate.ts    isUuid / cleanText + text caps      extractionToken.ts   signed extract → analyse hand-off
   region.ts      retailer→region availability math (Order L7) — Discover soft-ranks by "% you can buy"
-drizzle/         0000–0020 migrations (0001 = RLS policies, 0020 = no public access)
+drizzle/         0000–0021 migrations (0001 = RLS policies, 0020 = no public access)
 scripts/         seed-dev.ts · check-db.ts · make-admin.ts
 docs/            ARCHITECTURE.md (this) · CHANGELOG.md · templates/ · archive/
 ```

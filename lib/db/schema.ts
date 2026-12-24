@@ -48,7 +48,8 @@ export const analysisStatusEnum = pgEnum("analysis_status", [
 ]);
 
 // ── Evolving discriminators (text columns + TS unions) ───────────────────────────────────────
-export type ProductSource = "user_scan" | "open_food_facts" | "go_upc" | "mercadona";
+export type ProductSource = "user_scan" | "open_food_facts" | "go_upc" | "mercadona" | "baloo_app"; // baloo_app = came from the shared catalogue (lib/engineSync.ts)
+export type EngineProductStatus = "pending" | "done" | "skipped" | "failed" | "removed";
 export type VoteTargetType = "list" | "product" | "comment";
 export type ActivityVerb =
   | "created_list"
@@ -460,6 +461,37 @@ export const reports = pgTable(
   ],
 );
 
+// ── Shared catalogue sync (lib/engineSync.ts) ─────────────────────────────────────────────────
+// One row per product in the engine's catalogue: the work queue, and the link to our own product.
+export const engineProducts = pgTable(
+  "engine_products",
+  {
+    variantId: text("variant_id").primaryKey(),
+    productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+    // True when the engine wrote our analysis. Only those are refreshed when the engine's list changes;
+    // a product the web had already analysed is linked and left alone.
+    imported: boolean("imported").notNull().default(false),
+    barcodes: text("barcodes").array().notNull().default([]),
+    displayName: text("display_name"),
+    brand: text("brand"),
+    ingredientSource: text("ingredient_source"),
+    status: text("status").$type<EngineProductStatus>().notNull().default("pending"),
+    reason: text("reason"), // why it was skipped, removed or failed
+    attempts: integer("attempts").notNull().default(0),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index("engine_products_status_idx").on(t.status, t.attempts, t.changedAt),
+    index("engine_products_product_idx").on(t.productId),
+  ],
+);
+
+export const engineSyncState = pgTable("engine_sync_state", {
+  id: text("id").primaryKey(), // always "catalog"
+  cursor: text("cursor"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // Row types for consumers (G2–G9 build against these, never raw SQL).
 export type Profile = typeof profiles.$inferSelect;
 //
@@ -485,3 +517,4 @@ export type Comment = typeof comments.$inferSelect;
 export type Report = typeof reports.$inferSelect;
 export type Offer = typeof offers.$inferSelect;
 export type AnalysisStatus = (typeof analysisStatusEnum.enumValues)[number];
+export type EngineProduct = typeof engineProducts.$inferSelect;

@@ -9,7 +9,12 @@
 > touched. This is part of "done". If Notion memory becomes writable later (workspace upgraded), mirror
 > this context there too (see `notion://docs/memory`).
 
-## Current state (22 Dec 2026) — read this first
+## Current state (24 Dec 2026) — read this first
+- **Shared catalogue sync built, switched off** (`feat/engine-catalog-sync`). To turn it on: apply migration `0021`,
+  set `CRON_SECRET` and `ENGINE_SYNC=1` on Vercel. Migration and flags need Miquel's explicit OK.
+- **Mercadona data is on hold (Jitain, 24 Dec).** Their `robots.txt` disallows `/api`: no new requests and no new
+  Mercadona submissions until it is decided. 8 test products are in the shared catalogue, 30 are live on the web.
+  Meanwhile, test with sources we are entitled to use and finish the web integration.
 - **Project review done on `chore/project-review`** (security, bugs, speed, dependencies, ideas). Read
   `docs/PROJECT_REVIEW_2026-12.md`. Migration `0020`, which closes a critical access hole, was
   applied to the live database on 23 Dec 2026.
@@ -18,8 +23,7 @@
 - **Catalog seeding + Mercadona is merged and deployed** (PR #47, squash `322c362`).
 - **PR #43 (Instagram desktop) is redundant:** its change reached `main` inside PR #45. Retested on
   production 22 Dec: the desktop button saves the card and opens Instagram. The PR can be closed.
-- **On hold:** seeding from the OFF dump waits for Jitain (OK on spend and product count). Taking
-  nutrition from the engine waits for Igor (his known engine URL no longer resolves).
+- **On hold:** seeding from the OFF dump waits for Jitain (OK on spend and product count).
 - **Two live search problems found and fixed in code 22 Dec** (same PR as this note):
   1. **OFF renamed its search fields.** search.openfoodfacts.org rejects `brands_tags` and
      `countries_tags` with HTTP 400; it now uses `brands` and `countries`, with values such as

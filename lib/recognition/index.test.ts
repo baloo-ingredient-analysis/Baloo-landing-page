@@ -37,4 +37,29 @@ describe("analyseViaEngine", () => {
     );
     expect(await analyseViaEngine({ barcode: "123" })).toEqual({ ok: false, reason: "error" });
   });
+
+  it("treats half-written explanations as a miss", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(json({ status: "found", variant_id: "v1" }))
+        .mockResolvedValueOnce(json({ pending_explanations: true, ingredients: [{ canonical_name: "salt" }] })),
+    );
+    expect(await analyseViaEngine({ barcode: "123" })).toEqual({ ok: false, reason: "error" });
+  });
+
+  it("retries once when the engine says it is temporarily unavailable, and only then", async () => {
+    const down = (code?: string) => new Response(JSON.stringify({ error: "x", code }), { status: 503 });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(down("temporarily_unavailable"))
+      .mockResolvedValueOnce(json({ status: "not_found" }))
+      .mockResolvedValueOnce(down());
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await analyseViaEngine({ barcode: "123" })).toEqual({ ok: false, reason: "not_found" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(await analyseViaEngine({ barcode: "123" })).toEqual({ ok: false, reason: "error" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
 });
