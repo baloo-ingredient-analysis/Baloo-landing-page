@@ -41,12 +41,12 @@ export function adaptAxes(i: EngineIngredient): { origin: Ingredient["origin"]; 
   return { origin, processed };
 }
 
-// PERCENT — the engine sends a number + percent_type. A stated amount prints as "59%", an estimate as
-// "~59%" (never let an estimate read as a printed pack figure). Null stays null.
+// PERCENT — only what the label prints. The engine also sends `estimated` figures, which come from Open
+// Food Facts' own guesses: 432 of 480 lines in a 40-product check, some of them impossible (95% wheat plus
+// 12.8% barley malt; salt at 0%). Our OFF importer already ignores those guesses, so they stop here too.
 export function adaptPercent(i: EngineIngredient): string | null {
-  if (i.percent === undefined || i.percent === null) return null;
-  const prefix = i.percent_type === "estimated" ? "~" : "";
-  return `${prefix}${i.percent}%`;
+  if (i.percent === undefined || i.percent === null || i.percent_type === "estimated") return null;
+  return `${i.percent}%`;
 }
 
 // ROLE — the engine's role_tags array → our short functional label. "base" → "Base",
@@ -80,8 +80,9 @@ function adaptIngredient(i: EngineIngredient, parentName?: string): Ingredient {
     why_its_here: i.product_context ?? "",
     percentage,
     // significance_note is the general "how meaningful is this amount" line; percent_note carries the
-    // special cases (e.g. the >100% QUID caption). Show both when present.
-    percentage_note: [i.significance_note, i.percent_note].filter(Boolean).join(" ") || null,
+    // special cases (e.g. the >100% QUID caption). Show both when present. Without a label figure there is
+    // no amount to comment on.
+    percentage_note: percent ? [i.significance_note, i.percent_note].filter(Boolean).join(" ") || null : null,
   };
 }
 

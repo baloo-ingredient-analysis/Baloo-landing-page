@@ -76,6 +76,15 @@ describe("adaptExplain", () => {
   });
 });
 
+describe("estimated amounts", () => {
+  it("drops the comment along with the figure", () => {
+    const [out] = adaptExplain({
+      ingredients: [{ canonical_name: "salt", percent: 0, percent_type: "estimated", significance_note: "A tiny amount." }],
+    }).ingredients;
+    expect([out.percentage, out.percentage_note]).toEqual([null, null]);
+  });
+});
+
 describe("adaptAxes (two independent axes, with legacy fallback)", () => {
   const axes = (i: Partial<Parameters<typeof adaptAxes>[0]>) => adaptAxes({ canonical_name: "x", ...i });
 
@@ -95,7 +104,8 @@ describe("adaptAxes (two independent axes, with legacy fallback)", () => {
 
 describe("adaptPercent", () => {
   it("stated → N%", () => expect(adaptPercent({ canonical_name: "x", percent: 59, percent_type: "stated" })).toBe("59%"));
-  it("estimated → ~N%", () => expect(adaptPercent({ canonical_name: "x", percent: 16.17, percent_type: "estimated" })).toBe("~16.17%"));
+  it("an estimate is not a label figure → null", () =>
+    expect(adaptPercent({ canonical_name: "x", percent: 16.17, percent_type: "estimated" })).toBeNull());
   it("null percent → null", () => expect(adaptPercent({ canonical_name: "x", percent: null })).toBeNull());
   it("missing percent → null", () => expect(adaptPercent({ canonical_name: "x" })).toBeNull());
 });
