@@ -57,6 +57,7 @@ export type EngineDailyReference = {
 // The nutrition panel is a FLAT object (one field per nutrient) plus the derived reference-intake block.
 export type EngineNutrition = {
   amount_basis?: "100g" | "100ml" | "serving";
+  preparation?: "prepared" | string | null; // "prepared" = figures for the product made up, not as sold
   energy_kcal?: number | null;
   fat_g?: number | null;
   saturated_fat_g?: number | null;
@@ -75,6 +76,8 @@ export type ExplainResponse = {
   brand?: string;
   category?: string;
   profile_id?: string;
+  source_id?: string; // whose list is shown: off, llm, go_upc, partner…
+  pending_explanations?: boolean; // true while some line still has no text; calling again fills it
   product_summary?: string | null;
   nutrition?: EngineNutrition | null;
   ingredients?: EngineIngredient[];
@@ -94,3 +97,50 @@ export type FindResponse =
   | { status: "found"; variant_id: string; display_name?: string; brand?: string; category?: string; size_value?: number; size_unit?: string }
   | { status: "disambiguation"; display_name?: string; brand?: string; candidates?: FindCandidate[] }
   | { status: "not_found"; fallback?: string; message?: string; brand?: string; display_name?: string };
+
+// ── catalog-changes ─────────────────────────────────────────────────────────────────────────────
+export type EngineCatalogProduct = {
+  variant_id: string;
+  barcodes?: string[];
+  display_name?: string | null;
+  brand?: string | null;
+  has_ingredients?: boolean;
+  has_nutrition?: boolean;
+  ingredient_source?: string | null;
+  first_imported_via?: "app" | "web" | "bulk" | null;
+  changed_at: string;
+};
+
+export type EngineRemoval = {
+  variant_id: string;
+  reason: "merged" | "deleted";
+  merged_into?: string | null;
+  changed_at: string;
+};
+
+export type CatalogChangesResponse = {
+  products: EngineCatalogProduct[];
+  removed: EngineRemoval[];
+  has_more: boolean;
+  next_cursor: string | null;
+};
+
+// ── submit-products ─────────────────────────────────────────────────────────────────────────────
+export type EngineSubmission = {
+  barcode: string;
+  brand: string;
+  name: string;
+  ingredients_text: string; // as printed on the pack, any language
+  category?: string;
+  size_value?: number;
+  size_unit?: string;
+  nutrition?: { per: "100g" | "100ml" | "serving"; prepared?: boolean } & Record<string, number | string | boolean | undefined>;
+};
+
+export type EngineSubmitResult = {
+  barcode: string;
+  status: "created" | "updated" | "unchanged" | "invalid" | "failed";
+  variant_id?: string;
+  ingredients_shown?: boolean;
+  error?: string;
+};

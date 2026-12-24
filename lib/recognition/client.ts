@@ -5,7 +5,13 @@
 // request — the fallback relies on that bound. Any failure (timeout, network, non-200, bad JSON)
 // resolves to null; the caller decides what to do.
 
-import type { ExplainResponse, FindResponse } from "./types";
+import type {
+  CatalogChangesResponse,
+  EngineSubmission,
+  EngineSubmitResult,
+  ExplainResponse,
+  FindResponse,
+} from "./types";
 
 const DEFAULT_BASE = "https://rahjnurtpwygtaayzfgi.supabase.co/functions/v1";
 // explain-ingredients calls Claude on a cache miss and measured ~12–16s against the live engine, so a
@@ -33,15 +39,35 @@ export function engineFirstEnabled(): boolean {
   return recognitionEnabled() && process.env.ENGINE_FIRST === "1";
 }
 
+// Scheduled catalogue sync (lib/engineSync.ts). Separate from ENGINE_FIRST so either can be on alone.
+export function engineSyncEnabled(): boolean {
+  return recognitionEnabled() && process.env.ENGINE_SYNC === "1";
+}
+
+const RETRY_DELAY_MS = 1_000;
+
+/** 503 `temporarily_unavailable` = one of the engine's sources did not answer; it asks us to retry. */
+async function isTemporary(res: Response): Promise<boolean> {
+  if (res.status !== 503) return false;
+  const body = (await res.json().catch(() => null)) as { code?: string } | null;
+  return body?.code === "temporarily_unavailable";
+}
+
 async function post<T>(path: string, body: unknown, signal: AbortSignal = engineDeadline()): Promise<T | null> {
   if (!recognitionEnabled()) return null;
-  try {
-    const res = await fetch(`${base()}/${path}`, {
+  const send = () =>
+    fetch(`${base()}/${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", apikey: anon(), "x-recognition-key": key() },
       body: JSON.stringify(body),
       signal,
     });
+  try {
+    let res = await send();
+    if (await isTemporary(res)) {
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+      res = await send(); // same deadline: an expired signal rejects at once
+    }
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {
@@ -75,4 +101,34 @@ export function explainProduct(input: {
     locale: input.locale ?? "en",
     skip_explanations: false,
   }, signal);
+}
+
+/** One page of what changed in the shared catalogue, oldest first. No cursor = from the beginning. */
+export async function catalogChanges(
+  input: { cursor?: string | null; limit?: number },
+  signal?: AbortSignal,
+): Promise<CatalogChangesResponse | null> {
+  const page = await post<CatalogChangesResponse>(
+    "catalog-changes",
+    { limit: input.limit ?? 200, ...(input.cursor ? { cursor: input.cursor } : {}) },
+    signal,
+  );
+  return page && Array.isArray(page.products) && Array.isArray(page.removed) ? page : null;
+}
+
+export const SUBMIT_MAX = 10; // the endpoint's limit per request
+
+/** Save products in the shared catalogue: they appear in the app too, and there is no delete endpoint. */
+export async function submitProducts(
+  products: EngineSubmission[],
+  importedVia: "bulk" | "web",
+  signal: AbortSignal = AbortSignal.timeout(55_000),
+): Promise<EngineSubmitResult[] | null> {
+  if (!products.length || products.length > SUBMIT_MAX) return null;
+  const res = await post<{ results: EngineSubmitResult[] }>(
+    "submit-products",
+    { imported_via: importedVia, products },
+    signal,
+  );
+  return res?.results ?? null;
 }

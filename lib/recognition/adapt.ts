@@ -60,11 +60,16 @@ export function adaptRole(tags?: string[]): string {
     .join(" / ");
 }
 
-function adaptIngredient(i: EngineIngredient): Ingredient {
+function adaptIngredient(i: EngineIngredient, parentName?: string): Ingredient {
   // NAME — prefer the locale display name (`localized_name`); it's null when the catalog identity is
   // already in the requested language (e.g. a Spanish product under locale:es), so fall back to it.
   // The deeper "stable canonical name across languages" is a separate engine roadmap item.
   const { origin, processed } = adaptAxes(i);
+  // A percent inside a section is a share of that section ("32.8%" of the sauce, not of the ice cream).
+  // Our list is flat, so the figure has to say what it is a share of.
+  const percent = adaptPercent(i);
+  const percentage =
+    percent && i.percent_basis === "parent" ? `${percent} of ${parentName ?? "the ingredient above"}` : percent;
   return {
     name: i.localized_name || i.canonical_name,
     origin,
@@ -73,7 +78,7 @@ function adaptIngredient(i: EngineIngredient): Ingredient {
     role: adaptRole(i.role_tags),
     what_it_is: i.general_explanation ?? "",
     why_its_here: i.product_context ?? "",
-    percentage: adaptPercent(i),
+    percentage,
     // significance_note is the general "how meaningful is this amount" line; percent_note carries the
     // special cases (e.g. the >100% QUID caption). Show both when present.
     percentage_note: [i.significance_note, i.percent_note].filter(Boolean).join(" ") || null,
@@ -96,6 +101,8 @@ const NUTRIENT_FIELDS: { key: keyof EngineNutrition; name: string; unit: string 
 
 export function adaptNutrition(n?: EngineNutrition | null): Nutrition | undefined {
   if (!n) return undefined;
+  // Figures for the product made up (cocoa mixed with milk) must never read as the product's own.
+  if (n.preparation === "prepared") return undefined;
   // Our `per` enum is 100g|serving|both; the engine's 100ml maps to the per-100 column too.
   const per: Nutrition["per"] = n.amount_basis === "serving" ? "serving" : "100g";
   const nutrients: Nutrient[] = [];
@@ -115,8 +122,12 @@ export function adaptNutrition(n?: EngineNutrition | null): Nutrition | undefine
 }
 
 export function adaptExplain(r: ExplainResponse): EngineAnalysis {
+  const list = r.ingredients ?? [];
+  const nameById = new Map(list.map((i) => [i.profile_item_id, i.localized_name || i.canonical_name]));
   return {
-    ingredients: (r.ingredients ?? []).map(adaptIngredient),
+    ingredients: list.map((i) =>
+      adaptIngredient(i, i.component_of_item_id ? nameById.get(i.component_of_item_id) : undefined),
+    ),
     product_summary: r.product_summary ?? "",
     nutrition: adaptNutrition(r.nutrition),
     source: { variantId: r.variant_id ?? "", displayName: r.display_name, category: r.category },

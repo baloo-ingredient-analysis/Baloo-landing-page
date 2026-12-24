@@ -116,3 +116,21 @@ describe("adaptNutrition", () => {
     expect(n?.nutrients[0]).toEqual({ name: "Energy", unit: "kcal", per_100g: null, per_serving: "90" });
   });
 });
+
+describe("sections", () => {
+  it("says what a percentage inside a section is a share of", () => {
+    const { ingredients } = adaptExplain({
+      ingredients: [
+        { profile_item_id: "s", canonical_name: "salsa de fresa", localized_name: "strawberry sauce", percent: 13, percent_type: "stated", percent_basis: "product" },
+        { profile_item_id: "f", component_of_item_id: "s", canonical_name: "strawberries", percent: 32.8, percent_type: "stated", percent_basis: "parent" },
+        { canonical_name: "cheese", percent: 17.5, percent_type: "stated", percent_basis: "parent" },
+      ],
+    });
+    expect(ingredients.map((i) => i.percentage)).toEqual(["13%", "32.8% of strawberry sauce", "17.5% of the ingredient above"]);
+  });
+});
+
+describe("prepared figures", () => {
+  it("are never shown as the product's own nutrition", () =>
+    expect(adaptNutrition({ amount_basis: "100g", preparation: "prepared", energy_kcal: 90 })).toBeUndefined());
+});
