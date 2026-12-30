@@ -100,6 +100,12 @@ export function canonicalKey(input: { name: string; brand?: string | null; barco
   return `bn:${basis}`;
 }
 
+// A second product with a name that is already taken by another one: the same key plus its shop.
+export function shopKey(key: string, retailer?: string | null): string | null {
+  const shop = normalizeName(retailer ?? "");
+  return shop ? `${key}~${shop}` : null;
+}
+
 // Stable + unique: same product → same slug (from the canonical key), readable prefix from the
 // name, short hash suffix to avoid collisions between different products with similar names.
 export function productSlug(name: string, key: string): string {

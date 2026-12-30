@@ -7,6 +7,15 @@
 
 ## Beta hardening track (shipped to `main`, newest first)
 
+### 30 Dec 2026 — ingredient safety: right product, full label (`fix/ingredient-safety`)
+- **Wrong product (BUG-001).** A stored analysis was reused when only the name matched. Without a barcode, the label must now
+  match too (`lib/labelMatch.ts`, `lib/analysis/reuse.ts`). This covers `/api/extract` and the mobile v1 API.
+- A different product with a name already taken is stored under the name plus its shop. If the shop is unknown, or that shop
+  already has the name with another label, the user gets the analysis and nothing is stored.
+- **Missing ingredients (BUG-002).** Open Food Facts and Mercadona text kept nothing from inside brackets. Sub-ingredients,
+  allergens and percentages are now kept. Fortified flour keeps the flour.
+- Products already stored are not repaired by this change.
+
 ### 30 Dec 2026 — search is text only (`fix/search-copy`)
 - Removed the old text about pasting supermarket links from the home page, Discover and `llms.txt`, in English and Spanish.
 - The search box in the header no longer accepts links; it always searches. `/?url=` and the analysis pipeline are unchanged.

@@ -73,6 +73,7 @@ export async function runAnalysisForProduct(
       retailer: extraction.retailer,
       url,
       ingredients: analysis.ingredients,
+      label: extraction.ingredients_list,
       product_summary: analysis.product_summary,
       nutrition: extraction.nutrition,
     });

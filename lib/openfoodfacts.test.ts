@@ -47,7 +47,7 @@ describe("parseOffIngredients", () => {
 
   it("falls back to splitting ingredients_text for a native English product without a structured array", () => {
     const ing = parseOffIngredients({ ingredients_text: "Water, Sugar, Salt (sea salt)" }, "en");
-    expect(ing.map((i) => i.name)).toEqual(["Water", "Sugar", "Salt"]);
+    expect(ing.map((i) => i.name)).toEqual(["Water", "Sugar", "Salt (sea salt)"]);
     expect(ing.every((i) => i.percent === null)).toBe(true);
   });
 
@@ -103,7 +103,7 @@ describe("parseOffIngredients", () => {
       ],
     };
     const ing = parseOffIngredients(doritos, "en");
-    expect(ing.map((i) => i.name)).toEqual(["Corn flour", "Corn oil", "Maltodextrin", "Salt", "Milk"]);
+    expect(ing.map((i) => i.name)).toEqual(["Corn flour", "Corn oil", "Maltodextrin", "Salt", "Flavours (Milk)"]);
     expect(ing[0].percent).toBe("68.7%");
     expect(ing[3].percent).toBe("0.7%");
   });
@@ -130,6 +130,78 @@ describe("parseOffIngredients", () => {
       ingredients_text_en: "Sugar, Water",
     };
     expect(parseOffIngredients(dutch, "nl").map((i) => i.name)).toEqual(["Sugar", "Water"]);
+  });
+});
+
+describe("parseOffIngredients: brackets lose nothing", () => {
+  const text = (s: string) => parseOffIngredients({ ingredients_text_en: s }, "fr");
+  const names = (s: string) => text(s).map((i) => i.name);
+
+  it("keeps percentages, sub-ingredients and their parent", () => {
+    expect(text("Tomatoes (90%), cheese (milk, salt), water")).toEqual([
+      { name: "Tomatoes", percent: "90%" },
+      { name: "cheese", percent: null },
+      { name: "milk", percent: null },
+      { name: "salt", percent: null },
+      { name: "water", percent: null },
+    ]);
+  });
+
+  it("keeps the additives of a real label (Actimel 0%, 3033491214509)", () => {
+    expect(
+      text(
+        "skimmed milk, water, dextrose (0,6%), thickener (pectin), sweeteners (aspartame, acesulfame k), lactic ferments including lactobacillus casei (milk), vitamin d",
+      ),
+    ).toEqual(
+      [
+        ["skimmed milk"], ["water"], ["dextrose", "0.6%"], ["pectin"], ["aspartame"], ["acesulfame k"],
+        ["lactic ferments including lactobacillus casei (milk)"], ["vitamin d"],
+      ].map(([name, percent]) => ({ name, percent: percent ?? null })),
+    );
+  });
+
+  it("handles square and nested brackets, decimal commas and a missing bracket", () => {
+    expect(names("Wheat Flour [with Calcium, Iron, Niacin (B3)], Water")).toEqual([
+      "Wheat Flour", "Calcium", "Iron", "Niacin (B3)", "Water",
+    ]);
+    expect(text("cocoa 5,5%, salt")).toEqual([{ name: "cocoa", percent: "5.5%" }, { name: "salt", percent: null }]);
+    expect(names("cheese (milk, salt")).toEqual(["cheese", "milk", "salt"]);
+  });
+
+  it("keeps ingredients whose name looks like a group", () => {
+    expect(names("Flour Treatment Agent (Ascorbic Acid (Vitamin C)), Caramel Colour (E150d), Acid (Citric Acid)")).toEqual([
+      "Ascorbic Acid (Vitamin C)", "Caramel Colour (E150d)", "Citric Acid",
+    ]);
+    expect(names("édulcorants (sucralose, acésulfame-K), eau")).toEqual(["sucralose", "acésulfame-K", "eau"]);
+  });
+
+  it("names oils and vitamins in full", () => {
+    expect(names("Vegetable Oils (Sunflower, Rapeseed), Vitamins (B6, D)")).toEqual([
+      "Sunflower oil", "Rapeseed oil", "Vitamin B6", "Vitamin D",
+    ]);
+  });
+
+  it("keeps the flour of a fortified flour in a structured list", () => {
+    const ing = parseOffIngredients(
+      {
+        ingredients: [
+          { text: "Wheat Flour", percent: 40, ingredients: [{ text: "with added Calcium" }, { text: "Iron" }] },
+          { text: "Humectant", ingredients: [{ text: "Vegetable Glycerine" }] },
+          { text: "Flour", ingredients: [{ text: "Wheat Flour" }, { text: "Niacin" }] },
+          { text: "cacao", ingredients: [{ text: "5‚5" }] },
+        ],
+      },
+      "en",
+    );
+    expect(ing).toEqual([
+      { name: "Wheat Flour", percent: "40%" },
+      { name: "Calcium", percent: null },
+      { name: "Iron", percent: null },
+      { name: "Vegetable Glycerine", percent: null },
+      { name: "Wheat Flour", percent: null },
+      { name: "Niacin", percent: null },
+      { name: "cacao", percent: null },
+    ]);
   });
 });
 

@@ -67,7 +67,7 @@ answers 403 when the data was changed or never came from us. Otherwise anyone co
 | Layer | Store | Key | Skips | Set in |
 |---|---|---|---|---|
 | **L1** | Upstash Redis | `hashUrl(url)`, 7-day TTL | *everything* (scrape + extract + analyse) | `lib/cache.ts` |
-| **L2** | Postgres catalog | `canonical_key` (identity) | the expensive per-ingredient **analyse** | `app/api/extract/route.ts` short-circuit |
+| **L2** | Postgres catalog | `canonical_key` (identity); without a barcode the label must match too | the expensive per-ingredient **analyse** | `app/api/extract/route.ts` short-circuit |
 
 Identity is only knowable *after* scraping, so L2 can never skip Firecrawl — that's L1's job. A second
 retailer for a known product costs one scrape+extract, **zero** analyse calls, and gains an offer.

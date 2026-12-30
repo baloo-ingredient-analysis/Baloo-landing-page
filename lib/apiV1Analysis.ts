@@ -8,9 +8,9 @@
 
 import { analyseIngredients } from "./analysis/pipeline";
 import { storedIngredients } from "./analysis/stored";
+import { findReusable } from "./analysis/reuse";
 import { canonicalKey } from "./canonical";
 import { db } from "./db";
-import { getProductBySlugOrKey, getProductForPage } from "./db/queries/products";
 import type { IngestInput } from "./ingest";
 import type { Ingredient, Nutrition } from "./schema";
 
@@ -45,32 +45,30 @@ export async function analyseAndCache(
 ): Promise<{ response: AnalyseResponse; persist: IngestInput | null }> {
   const key = canonicalKey({ name: input.name, brand: input.brand, barcode: input.barcode });
 
-  // Cache: a product Baloo already analysed returns from the catalog with no model spend.
+  // Cache: a product Baloo already analysed returns from the catalog with no model spend. Without a
+  // barcode the label must match as well: a shared name is not enough.
   const dbi = db();
   if (dbi) {
     try {
-      const known = await getProductBySlugOrKey(dbi, key);
-      if (known && known.analysisStatus === "done") {
-        const data = await getProductForPage(dbi, known.slug);
-        if (data && data.items.length) {
-          return {
-            response: {
-              product_name: data.product.name,
-              product_summary: data.summary ?? null,
-              ingredients: storedIngredients(data),
-              nutrition: data.nutrition
-                ? {
-                    serving_size: data.nutrition.servingSize,
-                    per: data.nutrition.per,
-                    nutrients: data.nutrition.nutrients,
-                  }
-                : null,
-              cache: "hit",
-              canonical_key: key,
-            },
-            persist: null,
-          };
-        }
+      const data = await findReusable(dbi, { ...input, ingredients: input.ingredients_list });
+      if (data) {
+        return {
+          response: {
+            product_name: data.product.name,
+            product_summary: data.summary ?? null,
+            ingredients: storedIngredients(data),
+            nutrition: data.nutrition
+              ? {
+                  serving_size: data.nutrition.servingSize,
+                  per: data.nutrition.per,
+                  nutrients: data.nutrition.nutrients,
+                }
+              : null,
+            cache: "hit",
+            canonical_key: data.product.canonicalKey,
+          },
+          persist: null,
+        };
       }
     } catch (err) {
       // Best-effort accelerator — a read error falls through to a fresh analysis, never fails.
@@ -104,6 +102,7 @@ export async function analyseAndCache(
       url: input.url ?? null,
       imageUrl: input.imageUrl ?? null,
       ingredients: analysis.ingredients,
+      label: input.ingredients_list,
       product_summary: analysis.product_summary ?? null,
       nutrition,
     },

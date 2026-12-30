@@ -17,6 +17,7 @@ import { upsertProductByCanonicalKey } from "./db/queries/products";
 import { upsertOffer } from "./db/queries/offers";
 import { canonicalKey, ingredientKey, productSlug } from "./canonical";
 import { getOffImageByBarcode } from "./openfoodfacts";
+import { keyForNewAnalysis } from "./analysis/reuse";
 import { embedText, productEmbeddingText } from "./embeddings";
 import type { Ingredient, Nutrition } from "./schema";
 import { deriveTag } from "./schema";
@@ -35,6 +36,9 @@ export type IngestInput = {
   // null when a source has no image; a null never overwrites a packshot we already hold (see upsert).
   imageUrl?: string | null;
   ingredients: Ingredient[];
+  // The label as read, in label order. Pass it when identity may rest on the name alone: it stops this
+  // product being filed under a different one with the same name.
+  label?: string[];
   product_summary?: string | null;
   nutrition?: Nutrition | null;
   // Sales markets (OFF countries_tags, humanised). Drives the ES/UK market gate in search. OFF-sourced
@@ -52,11 +56,11 @@ export async function ingestAnalysis(
   if (!dbi || !input.product_name || !input.ingredients?.length) return null;
 
   try {
-    const key = canonicalKey({
-      name: input.product_name,
-      brand: input.brand,
-      barcode: input.barcode,
-    });
+    const identity = { name: input.product_name, brand: input.brand, barcode: input.barcode };
+    const key = input.label
+      ? await keyForNewAnalysis(dbi, { ...identity, retailer: input.retailer, ingredients: input.label })
+      : canonicalKey(identity);
+    if (!key) return null;
     const slug = productSlug(input.product_name, key);
 
     // Packshot: use the image the source gave us; otherwise, when we have a barcode, backfill it from

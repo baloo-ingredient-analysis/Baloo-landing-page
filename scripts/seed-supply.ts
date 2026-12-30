@@ -126,6 +126,7 @@ async function analyseAndIngest(url: string): Promise<string | null> {
     retailer: extraction.retailer,
     url,
     ingredients: analysis.ingredients,
+    label: extraction.ingredients_list,
     product_summary: analysis.product_summary,
     nutrition: extraction.nutrition,
   });
