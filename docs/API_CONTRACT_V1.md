@@ -73,6 +73,9 @@ and persisted so the next call for that product is a `hit`.
 ```
 
 - `product.name` + `ingredients[]` (non-empty, ≤200) are required; everything else optional.
+- Without a barcode, a stored analysis is returned only if its ingredients match the ones you send, in the
+  same order. Otherwise the call runs a new analysis (`cache: "miss"`). A list in another language
+  does not match the stored English names, so send the barcode whenever you can.
 - **`barcode` is the strongest identity** for the `canonical_key` dedupe (falls back to brand+name).
   Send it whenever you have it — a barcode scan (mobile) and a URL paste (web) of the same product
   then converge on one catalog row. `retailer`/`brand`/`size` also help.

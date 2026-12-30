@@ -26,7 +26,8 @@ describe("mapMercadonaProduct", () => {
 
   it("parses the label-order ingredient list", () => {
     expect(p!.ingredients.length).toBeGreaterThanOrEqual(8);
-    expect(p!.ingredients[0].name).toBe("Aceites vegetales refinados"); // first = most by quantity
+    expect(p!.ingredients[0].name).toContain("Aceites vegetales refinados");
+    expect(p!.ingredients[0].name).toContain("soja"); // an allergen, printed in brackets // first = most by quantity
     const names = p!.ingredients.map((i) => i.name);
     expect(names).toContain("agua");
     expect(names).toContain("sal");

@@ -9,7 +9,11 @@
 > touched. This is part of "done". If Notion memory becomes writable later (workspace upgraded), mirror
 > this context there too (see `notion://docs/memory`).
 
-## Current state (24 Dec 2026) — read this first
+## Current state (30 Dec 2026) — read this first
+- **Merged 30 Dec:** PR 53 (search is text only, no link pasting; the website is not the mobile version, Igor builds the app)
+  and PR 54 (no nutrition block when the engine sends none).
+- **BUG-001 and BUG-002 fixed in `fix/ingredient-safety`** (approved 30 Dec). Code only: stored products still need repair, and
+  Miquel must see that list and approve it before any production change.
 - **Shared catalogue sync built, switched off** (`feat/engine-catalog-sync`). To turn it on: apply migration `0021`,
   set `CRON_SECRET` and `ENGINE_SYNC=1` on Vercel. Migration and flags need Miquel's explicit OK.
 - **Mercadona data is on hold (Jitain, 24 Dec).** Their `robots.txt` disallows `/api`: no new requests and no new

@@ -6,9 +6,8 @@ import { MOCK_EXTRACT } from "@/lib/mock";
 import { recordScan } from "@/lib/stats";
 import { scrapeAndExtract } from "@/lib/analysis/pipeline";
 import { storedAsCachedResult } from "@/lib/analysis/stored";
-import { canonicalKey } from "@/lib/canonical";
+import { findReusable } from "@/lib/analysis/reuse";
 import { db } from "@/lib/db";
-import { getProductBySlugOrKey, getProductForPage } from "@/lib/db/queries/products";
 import { upsertOffer } from "@/lib/db/queries/offers";
 import { geolocation } from "@vercel/functions";
 import { checkLimit, clientIp, tooMany } from "@/lib/ratelimit";
@@ -73,7 +72,7 @@ export async function POST(req: Request) {
 
     // L2 — do we already KNOW this product (from any retailer)? If its analysis is done, serve the
     // stored one and never pay for the analyse again. This is the Tesco -> Ocado payoff.
-    const hit = await catalogHit(url, object.product_name);
+    const hit = await catalogHit(url, object);
     if (hit) {
       const { country } = geolocation(req);
       after(async () => {
@@ -98,16 +97,21 @@ export async function POST(req: Request) {
   }
 }
 
-/** Identity lookup: a done product with this canonical key already carries a stored analysis. */
-async function catalogHit(url: string, productName: string) {
+/** A stored analysis for this product: same name AND same label, never the name alone. */
+async function catalogHit(
+  url: string,
+  read: { product_name: string; retailer: string; ingredients_list: string[] },
+) {
   const dbi = db();
-  if (!dbi || !productName) return null;
+  if (!dbi || !read.product_name) return null;
   try {
-    const product = await getProductBySlugOrKey(dbi, canonicalKey({ name: productName }));
-    if (!product || product.analysisStatus !== "done") return null;
-    const data = await getProductForPage(dbi, product.slug);
-    if (!data?.items.length) return null;
-    return { productId: product.id, result: storedAsCachedResult(data, url) };
+    const data = await findReusable(dbi, {
+      name: read.product_name,
+      retailer: read.retailer,
+      ingredients: read.ingredients_list,
+    });
+    if (!data) return null;
+    return { productId: data.product.id, result: storedAsCachedResult(data, url) };
   } catch (err) {
     console.error("extract catalog lookup error (ignored):", err);
     return null; // never break the normal path over an optional optimisation

@@ -80,37 +80,116 @@ function splitPercent(token: string): OffIngredient {
   return { name: token.trim(), percent: null };
 }
 
+// Labels put sub-ingredients, allergens and percentages in brackets, so bracket content is never dropped.
 function splitIngredientText(text: string): OffIngredient[] {
-  return text
-    .split(/,(?![^(]*\))/) // split on commas not inside parentheses
-    .map((s) => s.replace(/\([^)]*\)/g, " ").replace(/[.:]+\s*$/, "").trim())
-    .filter(Boolean)
-    .map(splitPercent)
-    .filter((i) => i.name);
+  return splitTopLevel(text).flatMap(parseToken);
 }
 
-// FLATTEN compound ingredients to their real sub-ingredients (label order preserved). OFF nests the
-// components of a compound under it — "Mix of cheese-flavoured ingredients" carries 19 nested items
-// (maltodextrin, whey, salt…). The vague group name tells you nothing, so we drop it and emit its
-// specifics instead; recurses for nested compounds. Plain ingredients (no nesting) pass through.
+// Split on commas outside brackets. A comma between digits is a decimal ("0,6%"). An unclosed bracket
+// runs to the end of the text.
+function splitTopLevel(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if ("([".includes(text[i])) depth++;
+    else if (")]".includes(text[i])) depth = Math.max(0, depth - 1);
+    else if (depth === 0 && /[,;]/.test(text[i]) && !/^\d,\d/.test(text.slice(Math.max(0, i - 1), i + 2))) {
+      out.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  return [...out, text.slice(start)].map((s) => s.trim()).filter(Boolean);
+}
+
+function parseToken(token: string): OffIngredient[] {
+  let depth = 0;
+  let outside = "";
+  let inside = "";
+  for (const c of token) {
+    if ("([".includes(c) && depth++ === 0) outside += " ";
+    else if (")]".includes(c)) {
+      if (depth > 0 && --depth === 0) inside += ",";
+      else if (depth > 0) inside += c;
+    } else if (depth > 0) inside += c;
+    else outside += c;
+  }
+  const own = splitPercent(outside.replace(/[.:]+\s*$/, "").replace(/\s+/g, " ").trim());
+  const parts: OffIngredient[] = [];
+  for (const part of splitTopLevel(inside)) {
+    const pct = part.match(/^(\d+(?:[.,]\d+)?)\s*%?$/);
+    if (pct && /%/.test(token)) own.percent ??= `${pct[1].replace(",", ".")}%`;
+    else parts.push(...parseToken(part));
+  }
+  own.name = own.name.replace(/\s*%$/, "");
+  return withParts(own, parts);
+}
+
+// What an additive does ("Sweeteners (sucralose)") or a vague wrapper ("Mix of ..."), never an
+// ingredient: its parts say everything. Whole names only: "Ascorbic acid" and "Caramel colour" are
+// ingredients. A word missing here costs one extra entry, never a lost one.
+const GROUP_WORDS = [
+  "emulsifier stabiliser stabilizer thickener sweetener preservative antioxidant humectant acid colour color vitamin mineral",
+  "emulgente emulsionante estabilizante estabilizador espesante edulcorante conservante conservador antioxidante colorante humectante acidulante gasificante gelificante vitamina mineral",
+  "émulsifiant stabilisant épaississant édulcorant conservateur antioxydant colorant humectant acidifiant gélifiant vitamine minéral",
+  "emulsionanti stabilizzanti addensanti edulcoranti conservanti antiossidanti coloranti emulsionante stabilizzante addensante conservante",
+  "emulgator emulgatoren stabilisator stabilisatoren verdickungsmittel süßungsmittel konservierungsstoff farbstoff säuerungsmittel säureregulator backtriebmittel",
+  "verdikkingsmiddel zoetstof zoetstoffen conserveermiddel kleurstof kleurstoffen zuurteregelaar",
+].join(" ").split(" ");
+const GROUP_PHRASES = [
+  "acidity regulator", "raising agent", "gelling agent", "flour treatment agent", "flavour enhancer", "flavor enhancer",
+  "anti-caking agent", "glazing agent", "firming agent", "corrector de acidez", "correcteur d'acidité",
+  "poudre à lever", "agent levant", "agente lievitante", "agenti lievitanti",
+];
+const GROUP_WORD = new RegExp(
+  `^(?:(?:natural|artificial) )?(?:${[...GROUP_WORDS, ...GROUP_PHRASES].join("|")})(?:e?s)?$|^(?:mix|mixture|mezcla) (?:of|de) `,
+  "i",
+);
+
+// One label entry and what its brackets hold, in label order. The parent stays: "Wheat Flour (Calcium,
+// Iron)" is flour first, and flour is an allergen.
+function withParts(parent: OffIngredient, found: OffIngredient[]): OffIngredient[] {
+  const parts = found
+    .map((p) => ({ ...p, name: p.name.replace(/^(?:with|con|from)(?: added)?\s+/i, "") }))
+    .filter((p) => /\p{L}/u.test(p.name));
+  const { name } = parent;
+  if (!parts.length) return name ? [parent] : [];
+  if (!name) return parts;
+
+  if (GROUP_WORD.test(name)) {
+    const vitamin = name.match(/^(vitamin[ae]?)s?$/i)?.[1];
+    if (parts.length === 1) parts[0].percent ??= parent.percent;
+    return vitamin
+      ? parts.map((p) => (/^[a-k]\d*$/i.test(p.name) ? { ...p, name: `${vitamin} ${p.name}` } : p))
+      : parts;
+  }
+  if (parts.length === 1) return [{ name: `${name} (${parts[0].name})`, percent: parent.percent ?? parts[0].percent }];
+
+  // "Vegetable Oils (Sunflower, Palm)": the parts are only names in front of "oil".
+  const fat = name.match(/\b(oil|fat)s?$/i)?.[1].toLowerCase();
+  const grasa = name.match(/^(aceite|grasa)s?\b/i)?.[1].toLowerCase();
+  if (fat) return parts.map((p) => (/\b(oil|fat)s?$/i.test(p.name) ? p : { ...p, name: `${p.name} ${fat}` }));
+  if (grasa) return parts.map((p) => (/^(aceite|grasa)/i.test(p.name) ? p : { ...p, name: `${grasa} de ${p.name}` }));
+
+  // "Flour (Wheat Flour, Niacin)": a part already names the parent.
+  const named = parts.some((p) => p.name.toLowerCase().endsWith(` ${name.toLowerCase()}`));
+  return named ? parts : [parent, ...parts];
+}
+
+// FLATTEN compound ingredients (label order preserved). OFF nests the components of a compound under
+// it. `withParts` decides whether the parent is a real ingredient that stays or only a group name.
 function fromStructured(arr: unknown): OffIngredient[] {
   if (!Array.isArray(arr)) return [];
   const out: OffIngredient[] = [];
   for (const it of arr) {
     if (!it || typeof it !== "object") continue;
-    const nested = (it as { ingredients?: unknown }).ingredients;
-    if (Array.isArray(nested) && nested.length) {
-      out.push(...fromStructured(nested)); // compound → its specific components
-      continue;
-    }
     const name = String((it as { text?: unknown }).text ?? "").trim();
-    if (!name) continue;
     const pctRaw = (it as { percent?: unknown }).percent;
     const percent =
       pctRaw !== undefined && pctRaw !== null && `${pctRaw}`.trim() !== ""
         ? `${`${pctRaw}`.replace(/%/g, "").trim()}%`
         : null;
-    out.push({ name, percent });
+    out.push(...withParts({ name, percent }, fromStructured((it as { ingredients?: unknown }).ingredients)));
   }
   return out;
 }

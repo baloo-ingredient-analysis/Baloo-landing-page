@@ -93,6 +93,7 @@ export async function POST(req: Request) {
         url,
         imageUrl, // scraped packshot (og:image) from /api/extract; ingest also falls back to OFF by barcode
         ingredients: object.ingredients,
+        label: ingredients_list,
         product_summary: object.product_summary,
         nutrition,
       });
