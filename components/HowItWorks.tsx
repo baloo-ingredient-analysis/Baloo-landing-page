@@ -7,7 +7,7 @@ import { useT } from "@/lib/i18n/context";
 export function HowItWorks() {
   const t = useT();
   const steps = [
-    { title: t.howItWorks.step1Title, body: t.howItWorks.step1Body, icon: LinkIcon },
+    { title: t.howItWorks.step1Title, body: t.howItWorks.step1Body, icon: SearchIcon },
     { title: t.howItWorks.step2Title, body: t.howItWorks.step2Body, icon: LabelIcon },
     { title: t.howItWorks.step3Title, body: t.howItWorks.step3Body, icon: LeafIcon },
   ];
@@ -45,12 +45,11 @@ const iconProps = {
   className: "h-5 w-5",
 };
 
-function LinkIcon() {
+function SearchIcon() {
   return (
     <svg {...iconProps}>
-      <path d="M9 15l6-6" />
-      <path d="M11 7l1-1a3.5 3.5 0 015 5l-1 1" />
-      <path d="M13 17l-1 1a3.5 3.5 0 01-5-5l1-1" />
+      <circle cx="11" cy="11" r="6" />
+      <path d="M15.5 15.5L20 20" />
     </svg>
   );
 }

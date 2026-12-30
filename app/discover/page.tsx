@@ -124,8 +124,8 @@ export default async function DiscoverPage({
               {windowSel !== "all"
                 ? `Nothing's picked up ${windowSel === "week" ? "this week" : "this month"} yet — try All time.`
                 : viewer
-                  ? "You're following everyone with a public list right now — check your feed, or paste a product link on the home tool to start a list of your own."
-                  : "No public lists yet. Paste a product link on the home tool to analyse a product, then add it to your first list."}
+                  ? "You're following everyone with a public list right now — check your feed, or search for a product above to start a list of your own."
+                  : "No public lists yet. Search for a product above, then add it to your first list."}
             </p>
           ) : (
             <>

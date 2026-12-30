@@ -7,6 +7,10 @@
 
 ## Beta hardening track (shipped to `main`, newest first)
 
+### 30 Dec 2026 — search is text only (`fix/search-copy`)
+- Removed the old text about pasting supermarket links from the home page, Discover and `llms.txt`, in English and Spanish.
+- The search box in the header no longer accepts links; it always searches. `/?url=` and the analysis pipeline are unchanged.
+
 ### 24 Dec 2026 — engine percentages: label figures only (`fix/engine-label-percent-only`)
 - Checked 40 varied Open Food Facts products through Igor's engine. 38 were found, all fully explained, but 432 of the
   480 percentages were estimates, some impossible. The web now shows only the figures printed on the label.

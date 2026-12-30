@@ -1,6 +1,6 @@
 # Baloo
 
-**Know what's in your food.** Search a product by name — or paste a supermarket link — and Baloo
+**Know what's in your food.** Search a product by name and Baloo
 returns a calm, plain-language breakdown of every ingredient: what it is, why it's in *that* product, a
 Natural/Processed tag, and any listed %. The homepage **is** a search engine over a catalog filled from
 [Open Food Facts](https://world.openfoodfacts.org) (retailer scraping is a dead end — most sites block
@@ -74,7 +74,7 @@ Search text ─▶ /api/search ─▶ catalog (pgvector semantic + keyword) + li
                            ─▶ OFF candidate → /api/off/lookup ─▶ analyse once ─▶ product page
 ```
 
-**Secondary — paste a link (for name/image; retailer scraping mostly blocked):**
+**Secondary — `/?url=` link analysis (no control in the interface; retailer scraping mostly blocked):**
 ```
 Paste URL ─▶ /api/extract ─▶ Firecrawl scrape ─▶ Claude extract ─▶ /api/analyze (Claude streamObject)
                   │                                                         │
