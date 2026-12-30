@@ -7,6 +7,10 @@
 
 ## Beta hardening track (shipped to `main`, newest first)
 
+### 30 Dec 2026 — search is text only (`fix/search-copy`)
+- Removed the old text about pasting supermarket links from the home page, Discover and `llms.txt`, in English and Spanish.
+- The search box in the header no longer accepts links; it always searches. `/?url=` and the analysis pipeline are unchanged.
+
 ### 29 Dec 2026 — engine nutrition: no panel means no panel (`fix/engine-nutrition-null`)
 - The engine now sends no nutrition when a product's figures contradict each other (Quaker porridge at 667 kcal per 100 g).
   The web filled that gap with the same wrong figures from Open Food Facts; it now shows no nutrition block, and a synced
