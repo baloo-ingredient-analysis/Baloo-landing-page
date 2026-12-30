@@ -20,12 +20,12 @@ export async function GET() {
     "# Baloo",
     "",
     "> Baloo explains what's in packaged food — every ingredient in plain language, plus the nutrition " +
-      "panel in context. Paste a supermarket product link or search a product to get a per-ingredient " +
+      "panel in context. Search a product to get a per-ingredient " +
       "breakdown: what each ingredient is, and why it's in that product. On top sits a community of " +
       "curated lists. No health score, no good/bad verdict, ever — education, not advice.",
     "",
     "## Key pages",
-    `- [Baloo home — analyse any product](${base}/): paste a product link, or search a product.`,
+    `- [Baloo home](${base}/): search a product by name or brand.`,
     `- [Discover](${base}/discover): community lists, every product explained ingredient by ingredient.`,
     "",
     "Every product and list page also has a plain-markdown version for machines at the same path + " +

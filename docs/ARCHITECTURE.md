@@ -155,7 +155,7 @@ FKs to `CASCADE`** without re-reading that file.
 
 | Route | Purpose |
 |---|---|
-| `/` | The tool — paste → extract → stream; idle homepage board |
+| `/` | Product and list search, plus the idle homepage board. `/?url=` still runs the link analysis, with no control pointing to it |
 | `/p/[slug]` | Canonical product page (stored analysis, reuses `ResultsView`) |
 | `/discover` | Explore — ranked public lists from people you don't follow (Following lives at `/feed`) + search |
 | `/u/[handle]` | Profile (curator landing) — Pantry (owner-only, PP2) + Lists (own + saved) tabs; `/lists` redirects here |

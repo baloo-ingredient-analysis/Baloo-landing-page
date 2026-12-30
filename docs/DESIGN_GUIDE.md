@@ -206,7 +206,7 @@ Everything reuses the same tokens, type, and components.
 
 | Surface | Route | What it is |
 |---|---|---|
-| The tool | `/` | The homepage *is* the tool. Paste a link (or ask, "kids cereals without junk"), hit Analyse, get a streamed per-ingredient breakdown with the big Statement count. Free, no sign-up to read. |
+| The tool | `/` | The homepage *is* the tool. Search a product by name or brand and get a per-ingredient breakdown with the big Statement count. Free, no sign-up to read. |
 | Product | `/p/[slug]` | Permanent, shareable page per product; same ingredient list & neutral nutrition. Primary actions sit **under the title**: Save to pantry + Add to my list. Discussion + Explain card below. |
 | List | `/list/[slug]` | A curated collection of products — the primary object. Public lists carry Like (public) + Save (private) + Share. |
 | Profile | `/u/[handle]` | Pinterest-style, two tabs: **Pantry** (your saved products, owner-only & private, with search) and **Lists** (your own + saved, sorted Latest / Most-liked). "Create list" → modal → selection mode over the pantry. |

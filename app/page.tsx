@@ -112,7 +112,7 @@ export default function Home() {
     }
   }
 
-  // App-shell search hand-off (Order L1d-2): the header overlay routes a pasted URL to `/?url=…`.
+  // Direct link to an analysis: `/?url=…`. No control in the interface points here; search is text only.
   // Read it once on mount, strip it so a refresh doesn't re-analyse, and run the normal flow.
   useEffect(() => {
     const url = new URLSearchParams(window.location.search).get("url");
