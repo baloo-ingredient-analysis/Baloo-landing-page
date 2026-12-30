@@ -53,7 +53,8 @@ export async function importOffMapped(dbi: Db, off: OffProduct): Promise<ImportR
           imageUrl: off.imageUrl,
           ingredients: eng.analysis.ingredients,
           product_summary: eng.analysis.product_summary || null,
-          nutrition: eng.analysis.nutrition ?? off.nutrition ?? undefined,
+          // No Open Food Facts fallback: the engine sends null when those same figures contradict each other.
+          nutrition: eng.analysis.nutrition,
           countries: off.countries,
           source: "open_food_facts", // photo and markets are still OFF's, so the licence credit must show
         });

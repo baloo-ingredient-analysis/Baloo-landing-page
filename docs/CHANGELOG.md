@@ -11,6 +11,14 @@
 - Removed the old text about pasting supermarket links from the home page, Discover and `llms.txt`, in English and Spanish.
 - The search box in the header no longer accepts links; it always searches. `/?url=` and the analysis pipeline are unchanged.
 
+### 29 Dec 2026 — engine nutrition: no panel means no panel (`fix/engine-nutrition-null`)
+- The engine now sends no nutrition when a product's figures contradict each other (Quaker porridge at 667 kcal per 100 g).
+  The web filled that gap with the same wrong figures from Open Food Facts; it now shows no nutrition block, and a synced
+  product loses its stored panel when the engine withdraws it.
+- Retested the 40 products after Igor's fixes: no impossible percentages, no codes as names, Red Bull at 46 kcal.
+- `PARTNER_RECOGNITION_API.md` updated. It says to fall back to `original_name`; we keep `canonical_name`, which is
+  English when the pack is not ("rice", not "Riso").
+
 ### 24 Dec 2026 — engine percentages: label figures only (`fix/engine-label-percent-only`)
 - Checked 40 varied Open Food Facts products through Igor's engine. 38 were found, all fully explained, but 432 of the
   480 percentages were estimates, some impossible. The web now shows only the figures printed on the label.

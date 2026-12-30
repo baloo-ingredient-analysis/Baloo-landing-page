@@ -210,6 +210,9 @@ export async function supersedeAnalysis(
         .insert(nutritionTable)
         .values({ productId, ...panel })
         .onConflictDoUpdate({ target: nutritionTable.productId, set: panel });
+    } else {
+      // The engine withdrew the panel (its figures contradict each other), so ours goes too.
+      await tx.delete(nutritionTable).where(eq(nutritionTable.productId, productId));
     }
     await tx.update(productsTable).set({ analysedAt: sql`now()` }).where(eq(productsTable.id, productId));
   });

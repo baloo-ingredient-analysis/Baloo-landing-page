@@ -117,6 +117,25 @@ describe("shared catalogue sync", () => {
     ).toEqual([{ version: 1, is_active: false, n: 2 }, { version: 2, is_active: true, n: 3 }]);
   });
 
+  it("shows no nutrition when the engine has none, even if Open Food Facts does", async () => {
+    const wrong = { serving_size: null, per: "100g", nutrients: [{ name: "Energy", unit: "kcal", per_100g: "9999", per_serving: null }] };
+    mocks.getOff.mockResolvedValue({ answered: true, product: { countries: ["spain"], imageUrl: null, nutrition: wrong } });
+    const panels = () => rows("select nutrients->0->>'per_100g' kcal from nutrition");
+
+    mocks.catalogChanges.mockResolvedValueOnce(page([item("a")]));
+    mocks.explainProduct.mockResolvedValueOnce({ ...explained("water"), nutrition: { amount_basis: "100g", energy_kcal: 46 } });
+    await pullEngineChanges(dbi);
+    await importEngineProducts(dbi, RUN);
+    expect(await panels()).toEqual([{ kcal: "46" }]);
+
+    // The engine later withdraws the panel: ours is removed, not kept or replaced.
+    mocks.catalogChanges.mockResolvedValueOnce(page([item("a", { changed_at: "2026-12-25T10:00:00Z" })]));
+    mocks.explainProduct.mockResolvedValueOnce({ ...explained("water"), nutrition: null });
+    await pullEngineChanges(dbi);
+    expect(await importEngineProducts(dbi, RUN)).toMatchObject({ updated: 1 });
+    expect(await panels()).toEqual([]);
+  });
+
   it("links a product we had already analysed and leaves its analysis alone", async () => {
     await ingestAnalysis({
       product_name: "Ours", barcode: "8410000000017", source: "mercadona",
