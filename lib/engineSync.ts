@@ -173,7 +173,8 @@ async function importOne(dbi: Db, row: EngineProduct, signal: AbortSignal): Prom
   const explained = await explainProduct({ variantId: row.variantId }, signal);
   if (explained && !explained.pending_explanations && explained.ingredients?.length) {
     const analysis = adaptExplain(explained);
-    const nutrition = analysis.nutrition ?? off?.nutrition ?? null;
+    // No Open Food Facts fallback: the engine sends null when those same figures contradict each other.
+    const nutrition = analysis.nutrition ?? null;
     if (ours && row.imported) {
       await supersedeAnalysis(dbi, ours.id, { ...analysis, nutrition });
       await settle({ status: "done", productId: ours.id, reason: null });
